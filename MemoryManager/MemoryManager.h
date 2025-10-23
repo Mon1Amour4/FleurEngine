@@ -10,7 +10,7 @@
 
 #pragma region MemoryManager Debug profiling definitions
 //======================================================================
-#if _DEBUG && 0 /*MEMORYMANAGER_PROFILING*/
+#if _DEBUG && 1 /*MEMORYMANAGER_PROFILING*/
 #define MM_ASSERT(expression) \
     do                        \
     {                         \
@@ -157,6 +157,11 @@ public:
     void ChunkSnapshotToStream(uint32_t chunkNum, std::ofstream& stream);
     void ChunkSnapshot(uint32_t chunkNum, char*& buffer);
 
+    inline bool IsValid() const
+    {
+        return m_UsedBytes <= 5000;
+    }
+
 private:
     const uint32_t m_SlotSize;
     const uint32_t m_CapacityBytes;
@@ -185,7 +190,7 @@ private:
 //======================================================================
 struct Pool
 {
-    Pool(unsigned char* ptr, uint32_t slotSize, uint8_t slotCount);
+    Pool(uint32_t slotSize, uint8_t slotCount);
     ~Pool();
 
     // False - no space

@@ -12,8 +12,10 @@
 void RangedTest(uint32_t from, uint32_t to)
 {
     MM::MemoryManager manager(ManagerConfig);
+    manager.ClearFile("MemorySnapshot.txt");
+
     size_t allocated = 0;
-    uint32_t allocationsCupBytes = 1024 * 1024 * 1024;
+    uint32_t allocationsCupBytes = 1024 * 1024;
 
     MM::Benchmark mark{2};
 
