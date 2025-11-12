@@ -138,7 +138,7 @@ TEST(TEST_SUITE_NAME, ChunksFreeListTest)
 }
 #endif
 
-#if 0 Random Allocations
+#if 1 Random Allocations
 TEST(TEST_SUITE_NAME, RandomAllocations)
 {
     using namespace MM;
@@ -146,7 +146,7 @@ TEST(TEST_SUITE_NAME, RandomAllocations)
     manager.ClearFile("MemorySnapshot.txt");
 
     std::mt19937 gen(std::random_device{}());
-    std::uniform_int_distribution<> actionDist(0, 1);
+    std::uniform_int_distribution<> actionDist(0, 2);
     std::uniform_int_distribution<> countDist(1, 10);
     std::uniform_int_distribution<> typeDist(0, 4);
 
@@ -243,7 +243,7 @@ TEST(TEST_SUITE_NAME, RandomAllocations)
 
     Benchmark mark{2};
 
-    constexpr size_t iterations = 1000;
+    constexpr size_t iterations = 10'000'000;
     for (size_t i = 0; i < iterations; ++i)
     {
         bool doFree = (actionDist(gen) == 1);
@@ -282,7 +282,7 @@ TEST(TEST_SUITE_NAME, RandomAllocations)
             allocated_std.push_back({(uint8_t)type, (uint8_t)count, idCounter, ptr, true});
             alloc_free.push_back({(uint8_t)type, (uint8_t)count, idCounter, ptr, true});
         }
-        manager.SaveSnapshotToFile("MemorySnapshot.txt", i);
+        // manager.SaveSnapshotToFile("MemorySnapshot.txt", i);
     }
 
     mark.Print();
@@ -315,7 +315,7 @@ TEST(TEST_SUITE_NAME, RandomAllocations)
 }
 #endif
 
-#if 1 FixedRangeAllocationsFrom64To86
+#if 0 FixedRangeAllocationsFrom64To86
 TEST(TEST_SUITE_NAME, FixedRangeAllocationsFrom64To128)
 {
     RangedTest(33, 46);

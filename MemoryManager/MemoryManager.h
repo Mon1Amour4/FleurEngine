@@ -10,20 +10,20 @@
 
 #pragma region MemoryManager Debug profiling definitions
 //======================================================================
-#if _DEBUG && 0 /*MEMORYMANAGER_PROFILING*/
+#if _DEBUG && 1 /*MEMORYMANAGER_PROFILING*/
 #define MM_ASSERT(expression) \
     do                        \
     {                         \
         assert(expression);   \
     } while (0);
 
-#define MM_DEBUG_BREAK((expression)) \
-    do                               \
-    {                                \
-        if (expression == true)      \
-        {                            \
-            __debugbreak();          \
-        }                            \
+#define MM_DEBUG_BREAK(expression) \
+    do                             \
+    {                              \
+        if (expression == true)    \
+        {                          \
+            __debugbreak();        \
+        }                          \
     } while (0);
 
 #define MM_DEBUG_EXPRESSION(code) \
@@ -32,10 +32,10 @@
         code;                     \
     } while (0);
 
-#define MM_PRINT(str)     \
-    do                    \
-    {                     \
-        std::cout << str; \
+#define MM_PRINT(str)         \
+    do                        \
+    {                         \
+        /*std::cout << str;*/ \
     } while (0);
 #else
 #define MM_ASSERT(expression) ((void)0);
