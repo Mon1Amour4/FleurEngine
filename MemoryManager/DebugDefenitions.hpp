@@ -80,11 +80,11 @@ struct MemoryInfo
         code;                     \
     } while (0);
 
-#define MM_PRINT(str)     \
-    do                    \
-    {                     \
-        std::cout << str; \
-    } while (0);
+#define MM_PRINT(str) \
+    //do                    \
+    //{                     \
+    //    std::cout << str; \
+    //} while (0);
 
 
 #else

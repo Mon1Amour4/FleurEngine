@@ -46,11 +46,13 @@ public:
     // False - Chunk is full
     bool AcquireSlot(unsigned char*& outPtr)
     {
+        MM_DEBUG_BREAK(!IsValid())
+
         uint32_t oldCapacity = m_UsedBytes;
         m_UsedBytes += m_SlotSize;
 
         MM_DEBUG_BREAK(m_UsedBytes > m_CapacityBytes);
-
+        MM_DEBUG_BREAK(!IsValid())
         if (m_FreeSlot == II_NULL_INDEX)
         {
             // No Space in Chunk at all, we cant have this case because Pool stores ptr to chunk that has at least one free slot
@@ -61,9 +63,10 @@ public:
         {
             LOCAL_HEAD(this, Chunk);
             outPtr = localHead + (m_FreeSlot * m_SlotSize);
+            MM_DEBUG_BREAK(outPtr - localHead > 4096);
 
-            MM_PRINT("--[Slot Aquired] 0x" << static_cast<void*>(outPtr) << ", Chunk{0x" << static_cast<void*>(this) << "}, " << m_SlotSize << "/"
-                                           << m_CapacityBytes / m_SlotSize << "} {" << ", Old capacity: " << oldCapacity << ", Used Bytes: " << m_UsedBytes
+            MM_PRINT("--[Slot Aquired] 0x" << static_cast<void*>(outPtr) << ", Chunk" << "{" << m_SlotSize << "/" << m_CapacityBytes << "}" << "{0x"
+                                           << static_cast<void*>(this) << "}," << "{" << ", Old capacity: " << oldCapacity << ", Used Bytes: " << m_UsedBytes
                                            << std::endl;);
 
             uint32_t nextIdx = *reinterpret_cast<uint32_t*>(outPtr);
@@ -265,7 +268,7 @@ public:
 
     inline bool IsValid() const
     {
-        return m_UsedBytes < 5000;
+        return m_UsedBytes <= 4096 && m_CapacityBytes > 0 && m_CapacityBytes <= 4096 && m_SlotSize > 0 && m_SlotSize <= 4096;
     }
 
 private:
@@ -511,7 +514,7 @@ struct SLUBAllocator
     SLUBAllocator(PageAllocator* pageAlloc, uint32_t pageSize, uint32_t minSlotSize)
         : m_PageSize(pageSize)
         , m_MinSlotSize(minSlotSize)
-        , m_ChunkCache(nullptr)
+        //, m_ChunkCache(nullptr)
         , m_PageAlloc(pageAlloc)
         , m_BasePool(nullptr)
     {
@@ -537,7 +540,7 @@ struct SLUBAllocator
     const uint32_t m_PageSize;
     const uint32_t m_MinSlotSize;
     uint32_t m_StaticOffset;
-    void* m_ChunkCache;
+    // Chunk* m_ChunkCache;
     unsigned char* m_BasePool;
 
     PageAllocator* m_PageAlloc;
@@ -552,15 +555,19 @@ struct SLUBAllocator
             return nullptr;
 
         // Check first if there is Cached Chunk in free list:
-        if (m_ChunkCache)
-        {
-            void* next = *reinterpret_cast<void**>(m_ChunkCache);
-            unsigned char* cachedChunk = TOCHARPTR(m_ChunkCache);
-            Chunk* chunk = new (cachedChunk) Chunk(slotSize, m_PageSize / slotSize);
-            pool->Extend(chunk);
+        /* if (m_ChunkCache)
+         {
+             Chunk* next = *reinterpret_cast<Chunk**>(m_ChunkCache);
+             unsigned char* cachedChunk = TOCHARPTR(m_ChunkCache);
 
-            m_ChunkCache = next;
-        }
+             Chunk* chunk = new (cachedChunk) Chunk(slotSize, m_PageSize / slotSize);
+
+             MM_DEBUG_BREAK(!chunk->IsValid());
+
+             pool->Extend(chunk);
+
+             m_ChunkCache = next;
+         }*/
         bool res = pool->AcquireSlotFromPool(allocPtr);
         if (!res)
         {
@@ -571,6 +578,7 @@ struct SLUBAllocator
                 Chunk* newChunk = new (newPage) Chunk(slotSize, slotsPerPage);
                 if (newChunk)
                 {
+                    MM_DEBUG_BREAK(!newChunk->IsValid());
                     pool->Extend(newChunk);
                     pool->AcquireSlotFromPool(allocPtr);
                 }
@@ -630,6 +638,7 @@ struct SLUBAllocator
             return;
 
         Chunk* chunk = FindChunk(bytePtr);
+        MM_DEBUG_BREAK(!chunk->IsValid())
         bool isChunkEmpty = pool->FreeSlot(chunk, bytePtr);
 
         if (isChunkEmpty)
@@ -641,20 +650,23 @@ struct SLUBAllocator
                 // This is latest allocated chunk, we don't want to store it
                 m_PageAlloc->free_latest_allocated_page();
             }
-            else
-            {
-                if (!m_ChunkCache)
-                {
-                    m_ChunkCache = reinterpret_cast<void*>(chunk);
-                    *reinterpret_cast<void**>(m_ChunkCache) = nullptr;
-                }
-                else
-                {
-                    void* current = m_ChunkCache;
-                    m_ChunkCache = reinterpret_cast<void*>(chunk);
-                    *reinterpret_cast<void**>(chunk) = current;
-                }
-            }
+            // else
+            //{
+            //     /*if (!m_ChunkCache)
+            //     {
+            //         m_ChunkCache = reinterpret_cast<Chunk*>(chunk);
+            //         MM_DEBUG_BREAK(!m_ChunkCache->IsValid());
+            //         *reinterpret_cast<Chunk**>(m_ChunkCache) = nullptr;
+            //     }*/
+            //     else
+            //     {
+
+            //        // Chunk* current = m_ChunkCache;
+            //        // MM_DEBUG_BREAK(!current->IsValid())
+            //        // m_ChunkCache = reinterpret_cast<Chunk*>(chunk);
+            //        //*reinterpret_cast<Chunk**>(chunk) = current;
+            //    }
+            //}
         }
 
         if constexpr (std::is_trivially_destructible_v<T>)
