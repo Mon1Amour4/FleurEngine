@@ -10,11 +10,11 @@ struct Synthetic1  // 2^4  - 1  =   15 B
 	Synthetic1() 
 	{
 		data[0] = 128;
-		std::cout << "Synthetic1 constructor" << std::endl;
+		//std::cout << "Synthetic1 constructor" << std::endl;
 	}
 	~Synthetic1() 
 	{
-		std::cout << "Synthetic1 destructor" << std::endl;
+		//std::cout << "Synthetic1 destructor" << std::endl;
 	}
 
 	uint8_t data[15];    
