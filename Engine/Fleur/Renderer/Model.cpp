@@ -7,15 +7,8 @@
 #include "Renderer.h"
 #include "fstream"
 
-Fleur::Graphics::Model::Model(std::string_view modelName, cgltf_data* data)
-    : m_Name(modelName)
-    , m_MeshCount(static_cast<uint32_t>(data->meshes_count))
-    , m_ModelVertexCount(0)
-    , m_ModelIndicesCount(0)
-{
-    process_model(data, false);
-}
-
+//======================================================================
+// Model
 Fleur::Graphics::Model::Model(std::string_view modelName)
     : m_Name(modelName)
     , m_MeshCount(0)
@@ -52,8 +45,18 @@ Fleur::Graphics::Model& Fleur::Graphics::Model::operator=(Model&& other) noexcep
     return *this;
 }
 
-Fleur::Graphics::Model::Mesh::Mesh(cgltf_mesh* mesh, const cgltf_material* baseMaterials,
-                                   std::vector<Fleur::Graphics::VertexData>& vertices,
+Fleur::Graphics::Model::Mesh::Mesh(std::string_view name, uint32_t vertexStart, uint32_t indexStart)
+    : m_MeshName(name.data())
+    , m_MeshVertexStart(vertexStart)
+    , m_MeshVertexCount(0)
+    , m_MeshVertexEnd(m_MeshVertexStart)
+    , m_MeshIndexStart(indexStart)
+    , m_MeshIndicesCount(0)
+    , m_MeshIndexEnd(m_MeshIndexStart)
+{
+}
+
+Fleur::Graphics::Model::Mesh::Mesh(cgltf_mesh* mesh, const cgltf_material* baseMaterials, std::vector<Fleur::Graphics::VertexData>& vertices,
                                    std::vector<uint32_t>& indices)
     : m_MeshName(mesh->name)
     , m_MeshVertexStart(static_cast<uint32_t>(vertices.size()))
@@ -75,9 +78,28 @@ Fleur::Graphics::Model::Mesh::Mesh(cgltf_mesh* mesh, const cgltf_material* baseM
     m_MeshIndexEnd = static_cast<uint32_t>(indices.size());
 }
 
+//======================================================================
+// Mesh
+Fleur::Graphics::Model::Mesh::Mesh(std::string_view name)
+    : m_MeshVertexStart(0)
+    , m_MeshVertexEnd(0)
+    , m_MeshIndexStart(0)
+    , m_MeshIndexEnd(0)
+    , m_MeshVertexCount(0)
+    , m_MeshIndicesCount(0)
+    , m_MeshName(name.data())
+{
+}
+
+void Fleur::Graphics::Model::Mesh::AddPrimitive(uint32_t vertexStart, uint32_t vertexCount, uint32_t indexStart, uint32_t indexCount, uint32_t materialIdx)
+{
+    m_Primitives.emplace_back(vertexStart, vertexCount, indexStart, indexCount, materialIdx);
+}
+
 void Fleur::Graphics::Model::PostLoad(cgltf_data* data)
 {
-    process_model(data);
+    // process_model(data);
+    int a = 5;
 }
 
 const Fleur::Graphics::Material* Fleur::Graphics::Model::GetMaterial(uint32_t idx) const
@@ -88,116 +110,29 @@ const Fleur::Graphics::Material* Fleur::Graphics::Model::GetMaterial(uint32_t id
     return &m_Materials[idx];
 }
 
-void Fleur::Graphics::Model::process_model(cgltf_data* data, bool async)
+Fleur::Graphics::Model::Mesh* Fleur::Graphics::Model::AddMesh(std::string_view name)
 {
-    m_MeshCount = static_cast<uint32_t>(data->meshes_count);
-
-    auto renderer = ServiceLocator::instance().GetService<Fleur::Graphics::Renderer>();
-    auto assetsManager = ServiceLocator::instance().GetService<Fleur::AssetsManager>();
-    m_Meshes.reserve(m_MeshCount);
-    m_Materials.reserve(data->materials_count);
-
-    int textureIdx = MAXINT;
-    std::map<uint32_t, const Texture*> loaded_textures;
-    for (size_t i = 0; i < m_Materials.capacity(); i++)
+    auto mesh = m_Meshes.emplace_back(name, m_ModelVertexCount, m_ModelIndicesCount);
+    if (mesh.PrimitivesCount() > 0)
     {
-        uint32_t solidTextureIdx = 0;
-        std::shared_ptr<Fleur::ResourceHandle<Fleur::Graphics::Image2D>> image{nullptr};
-        std::shared_ptr<Fleur::Graphics::Texture> texture{nullptr};
-
-        if ((data->materials + i)->has_pbr_metallic_roughness)
-        {
-            auto currentMaterial = data->materials + i;
-            bool hasTexture = false;
-            cgltf_texture* baseColorTexture = currentMaterial->pbr_metallic_roughness.base_color_texture.texture;
-            char* textureName = nullptr;
-            if (baseColorTexture)
-                hasTexture = true;
-
-            if (hasTexture)
-            {
-                if (baseColorTexture->image->name)
-                    textureName = baseColorTexture->image->name;
-                else if (baseColorTexture->image->buffer_view->name)
-                    textureName = baseColorTexture->image->buffer_view->name;
-
-                if (!baseColorTexture->image->uri && baseColorTexture->image->buffer_view)
-                {
-                    // Embeded texture
-                    auto imageBuffer = baseColorTexture->image->buffer_view;
-                    std::string extension = std::filesystem::path(textureName).extension().string();
-
-                    unsigned char* imageData = reinterpret_cast<unsigned char*>(imageBuffer->buffer->data) + imageBuffer->offset;
-                    if (async)
-                        image = assetsManager->LoadImage2DFromMemoryAsync(textureName, false, imageData, static_cast<uint32_t>(imageBuffer->size));
-                    else
-                        image = assetsManager->LoadImage2DFromMemory(textureName, false, imageData, static_cast<uint32_t>(imageBuffer->size));
-                }
-                else if (baseColorTexture->image->uri)
-                {
-                    // Texture somewhere in folder
-                    image = assetsManager->Load<Image2D>(baseColorTexture->image->uri, async);
-                }
-                texture = renderer->CreateGraphicsResource<Texture>(image->Resource()->Name());
-            }
-            else
-            {
-                cgltf_float* color = currentMaterial->pbr_metallic_roughness.base_color_factor;
-                int channels = 0;
-                for (size_t j = 0; j < 4; j++)
-                {
-                    if (*(color + j) > 0)
-                        ++channels;
-                }
-                std::string materialName;
-                if (currentMaterial->name)
-                    materialName = currentMaterial->name;
-                else
-                    materialName = m_Name + "Solid_texture" + std::to_string(solidTextureIdx);
-
-                if (channels == 4)
-                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color, *(color + 1), *(color + 2), *(color + 3)), 128, 128);
-                else if (channels == 3)
-                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color, *(color + 1), *(color + 2)), 128, 128);
-                else if (channels == 2)
-                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color, *(color + 1)), 128, 128);
-                else
-                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color), 128, 128);
-
-                ++solidTextureIdx;
-            }
-
-            // TODO think about passing raw pointer or shared ptr to material
-            ShaderComponentContext ctx{};
-            ctx.albedo_text.second = texture.get();
-            auto material = Material::CreateMaterial(ctx);
-            m_Materials.push_back(std::move(*material));
-            loaded_textures.emplace(textureIdx, texture.get());
-        }
     }
-
-    for (size_t i = 0; i < m_MeshCount; i++)
-    {
-        auto mesh = (data->meshes + i);
-        for (size_t j = 0; j < mesh->primitives_count; j++)
-        {
-            auto primitive = mesh->primitives[j];
-            for (size_t k = 0; k < primitive.attributes_count; k++)
-            {
-                auto attrib = primitive.attributes[k];
-                if (attrib.type == cgltf_attribute_type_position)
-                    m_ModelVertexCount += static_cast<uint32_t>(attrib.data->count);
-            }
-            m_ModelIndicesCount += static_cast<uint32_t>(primitive.indices->count);
-        }
-        m_Meshes.emplace_back(mesh, data->materials, m_Vertices, m_Indices);
-    }
-    m_Vertices.reserve(m_ModelVertexCount);
-    m_Indices.reserve(m_ModelIndicesCount);
+    return &mesh;
 }
 
-Fleur::Graphics::Model::Primitive::Primitive(const cgltf_primitive* primitive, uint32_t material,
-                                             std::vector<Fleur::Graphics::VertexData>& vertices,
+Fleur::Graphics::Model* Fleur::Graphics::Model::QuadModel()
+{
+    Fleur::Memory::FleurAllocator<Fleur::Graphics::Model> allocator;
+    Model* model = allocator.construct_at("QuadModel");
+
+    auto builder = model->CreateSubmesh("QuadMesh");
+    builder.AddPrimitive(Primitive::Quad).Commit();
+
+    return model;
+}
+
+//======================================================================
+// Primitive
+Fleur::Graphics::Model::Primitive::Primitive(const cgltf_primitive* primitive, uint32_t material, std::vector<Fleur::Graphics::VertexData>& vertices,
                                              std::vector<uint32_t>& indices)
     : m_MatIdx(material)
     , m_PrimitiveVertexCount(0)
@@ -292,4 +227,189 @@ Fleur::Graphics::Model::Primitive::Primitive(const cgltf_primitive* primitive, u
     }
     m_PrimitiveVertexEnd = static_cast<uint32_t>(vertices.size()) - 1;
     m_PrimitiveIndexEnd = static_cast<uint32_t>(indices.size()) - 1;
+}
+
+Fleur::Graphics::Model::Primitive::Primitive(uint32_t vertexStart, uint32_t vertexCount, uint32_t indexStart, uint32_t indexCount, uint32_t materialIdx)
+    : m_MatIdx(materialIdx)
+    , m_PrimitiveVertexCount(vertexCount)
+    , m_PrimitiveVertexStart(vertexStart)
+    , m_PrimitiveVertexEnd(m_PrimitiveVertexStart + m_PrimitiveVertexCount)
+    , m_PrimitiveIndexStart(indexStart)
+    , m_PrimitiveIndicesCount(indexCount)
+    , m_PrimitiveIndexEnd(m_PrimitiveIndexStart + m_PrimitiveIndicesCount)
+{
+}
+
+//======================================================================
+// CGLTFModelFabric
+Fleur::Graphics::CGLTFModelFabric::CGLTFModelFabric(std::string_view name, const cgltf_data const* data)
+    : m_Name(name)
+    , m_Data(data)
+{
+}
+
+Fleur::Graphics::Model* Fleur::Graphics::CGLTFModelFabric::ProcessModel(bool async)
+{
+    Fleur::Memory::FleurAllocator<Fleur::Graphics::Model> allocator;
+    Fleur::Graphics::Model* model = allocator.construct_at(m_Name);
+
+    model->m_MeshCount = static_cast<uint32_t>(m_Data->meshes_count);
+    model->m_Meshes.reserve(model->m_MeshCount);
+    model->m_Materials.reserve(m_Data->materials_count);
+
+    auto renderer = ServiceLocator::instance().GetService<Fleur::Graphics::Renderer>();
+    auto assetsManager = ServiceLocator::instance().GetService<Fleur::AssetsManager>();
+
+    int textureIdx = MAXINT;
+    std::map<uint32_t, const Texture*> loaded_textures;
+    for (size_t i = 0; i < m_Data->materials_count; i++)
+    {
+        uint32_t solidTextureIdx = 0;
+        std::shared_ptr<Fleur::ResourceHandle<Fleur::Graphics::Image2D>> image{nullptr};
+        std::shared_ptr<Fleur::Graphics::Texture> texture{nullptr};
+
+        if ((m_Data->materials + i)->has_pbr_metallic_roughness)
+        {
+            auto currentMaterial = m_Data->materials + i;
+            bool hasTexture = false;
+            cgltf_texture* baseColorTexture = currentMaterial->pbr_metallic_roughness.base_color_texture.texture;
+            char* textureName = nullptr;
+            if (baseColorTexture)
+                hasTexture = true;
+
+            if (hasTexture)
+            {
+                if (baseColorTexture->image->name)
+                    textureName = baseColorTexture->image->name;
+                else if (baseColorTexture->image->buffer_view->name)
+                    textureName = baseColorTexture->image->buffer_view->name;
+
+                if (!baseColorTexture->image->uri && baseColorTexture->image->buffer_view)
+                {
+                    // Embeded texture
+                    auto imageBuffer = baseColorTexture->image->buffer_view;
+                    std::string extension = std::filesystem::path(textureName).extension().string();
+
+                    unsigned char* imageData = reinterpret_cast<unsigned char*>(imageBuffer->buffer->data) + imageBuffer->offset;
+                    if (async)
+                        image = assetsManager->LoadImage2DFromMemoryAsync(textureName, false, imageData, static_cast<uint32_t>(imageBuffer->size));
+                    else
+                        image = assetsManager->LoadImage2DFromMemory(textureName, false, imageData, static_cast<uint32_t>(imageBuffer->size));
+                }
+                else if (baseColorTexture->image->uri)
+                {
+                    // Texture somewhere in folder
+                    image = assetsManager->Load<Image2D>(baseColorTexture->image->uri, async);
+                }
+                texture = renderer->CreateGraphicsResource<Texture>(image->Resource()->Name());
+            }
+            else
+            {
+                cgltf_float* color = currentMaterial->pbr_metallic_roughness.base_color_factor;
+                int channels = 0;
+                for (size_t j = 0; j < 4; j++)
+                {
+                    if (*(color + j) > 0)
+                        ++channels;
+                }
+                std::string materialName;
+                if (currentMaterial->name)
+                    materialName = currentMaterial->name;
+                else
+                    materialName = model->m_Name + "Solid_texture" + std::to_string(solidTextureIdx);
+
+                if (channels == 4)
+                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color, *(color + 1), *(color + 2), *(color + 3)), 128, 128);
+                else if (channels == 3)
+                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color, *(color + 1), *(color + 2)), 128, 128);
+                else if (channels == 2)
+                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color, *(color + 1)), 128, 128);
+                else
+                    texture = renderer->CreateGraphicsResource<Texture>(materialName, Color(*color), 128, 128);
+
+                ++solidTextureIdx;
+            }
+
+            // TODO think about passing raw pointer or shared ptr to material
+            ShaderComponentContext ctx{};
+            ctx.albedo_text.second = texture.get();
+            auto material = Material::CreateMaterial(ctx);
+            model->m_Materials.push_back(std::move(*material));
+            loaded_textures.emplace(textureIdx, texture.get());
+        }
+    }
+
+    for (size_t i = 0; i < model->m_MeshCount; i++)
+    {
+        auto mesh = (m_Data->meshes + i);
+        for (size_t j = 0; j < mesh->primitives_count; j++)
+        {
+            auto primitive = mesh->primitives[j];
+            for (size_t k = 0; k < primitive.attributes_count; k++)
+            {
+                auto attrib = primitive.attributes[k];
+                if (attrib.type == cgltf_attribute_type_position)
+                    model->m_ModelVertexCount += static_cast<uint32_t>(attrib.data->count);
+            }
+            model->m_ModelIndicesCount += static_cast<uint32_t>(primitive.indices->count);
+        }
+        model->m_Meshes.emplace_back(mesh, m_Data->materials, model->m_Vertices, model->m_Indices);
+    }
+    model->m_Vertices.reserve(model->m_ModelVertexCount);
+    model->m_Indices.reserve(model->m_ModelIndicesCount);
+
+    return model;
+}
+
+//======================================================================
+// MeshBuilder
+Fleur::Graphics::Model::MeshBuilder::MeshBuilder(std::string_view name, Model* model)
+    : m_Name(name)
+    , m_Model(model)
+    , m_VertexStart(model->m_Vertices.size())
+    , m_IndexStart(model->m_Indices.size())
+    , m_VertexCount(0)
+    , m_IndexCount(0)
+    , m_Mesh(Model::Mesh(name, m_VertexStart, m_IndexStart))
+{
+}
+
+Fleur::Graphics::Model::MeshBuilder Fleur::Graphics::Model::CreateSubmesh(std::string_view name)
+{
+    return MeshBuilder(name, this);
+}
+
+Fleur::Graphics::Model::MeshBuilder& Fleur::Graphics::Model::MeshBuilder::AddPrimitive(Primitive::PrimitiveShape shape)
+{
+    if (shape == Primitive::PrimitiveShape::Quad)
+    {
+        uint32_t vertexStart = m_Model->m_Vertices.size();
+        m_Model->m_Vertices.push_back({glm::vec3(-0.5f, 0.5f, 0)});
+        m_Model->m_Vertices.push_back({glm::vec3(-0.5f, -0.5f, 0)});
+        m_Model->m_Vertices.push_back({glm::vec3(0.5f, 0.5f, 0)});
+        m_Model->m_Vertices.push_back({glm::vec3(0.5f, -0.5f, 0)});
+        m_VertexCount += 4;
+
+        uint32_t indexStart = m_Model->m_Indices.size();
+        m_Model->m_Indices.push_back(0);
+        m_Model->m_Indices.push_back(1);
+        m_Model->m_Indices.push_back(2);
+        m_Model->m_Indices.push_back(2);
+        m_Model->m_Indices.push_back(1);
+        m_Model->m_Indices.push_back(3);
+        m_Model->m_Indices.push_back(0);
+        m_Model->m_Indices.push_back(2);
+        m_Model->m_Indices.push_back(3);
+        m_IndexCount += 9;
+        m_Mesh.AddPrimitive(vertexStart, 4, indexStart, 9, 1);
+    }
+    return *this;
+}
+
+void Fleur::Graphics::Model::MeshBuilder::Commit()
+{
+    m_Model->m_Meshes.push_back(m_Mesh);
+    m_Model->m_MeshCount += 1;
+    m_Model->m_ModelIndicesCount += m_IndexCount;
+    m_Model->m_ModelVertexCount += m_VertexCount;
 }

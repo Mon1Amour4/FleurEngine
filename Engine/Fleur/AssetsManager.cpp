@@ -26,9 +26,10 @@ using Texture = Fleur::Graphics::Texture;
 using Image2D = Fleur::Graphics::Image2D;
 using CubemapImage = Fleur::Graphics::CubemapImage;
 
-Fleur::AssetsManager::AssetsManager()
+Fleur::AssetsManager::AssetsManager(ModelProcessor processor)
     : m_ModelsCount(0)
     , m_Images2DCount(0)
+    , m_ModelProcesor(processor)
 {
     m_Models.reserve(10);
     m_Images2D.reserve(10);
@@ -72,7 +73,16 @@ CONST_SHARED_RES(Model) Fleur::AssetsManager::load_model(std::string_view path)
         return handle;
     }
     result = cgltf_load_buffers(&options, data, res->c_str());
-    handle = std::make_shared<Fleur::ResourceHandle<Model>>(std::make_shared<Model>(fileName, data));
+
+    Model* model = nullptr;
+    if (m_ModelProcesor == ModelProcessor::CGLTF)
+    {
+        auto modelFabric = Fleur::Graphics::CGLTFModelFabric(fileName, data);
+        model = modelFabric.ProcessModel();
+    }
+    auto sharedModel = std::make_shared<Model>(std::move(*model));
+
+    handle = std::make_shared<Fleur::ResourceHandle<Model>>(sharedModel);
     handle->SetSuccess();
     m_Models.emplace(std::move(fileName), handle->Resource());
     ++m_ModelsCount;
@@ -131,7 +141,14 @@ CONST_SHARED_RES(Model) Fleur::AssetsManager::load_model_async(std::string_view 
                 return;
             }
 
-            handle->SetResource(std::make_shared<Model>(fileName, data));
+            Model* model = nullptr;
+            if (m_ModelProcesor == ModelProcessor::CGLTF)
+            {
+                auto modelFabric = Fleur::Graphics::CGLTFModelFabric(fileName, data);
+                model = modelFabric.ProcessModel();
+            }
+            auto sharedModel = std::make_shared<Model>(std::move(*model));
+            handle->SetResource(sharedModel);
             handle->SetSuccess();
             m_Models.emplace(fileName, handle->Resource());
             FL_CORE_INFO("[AssetsManager] Model[{0}] was added: name: {1}, ", m_Models.size(), fileName);
@@ -388,8 +405,8 @@ CONST_SHARED_RES(Image2D) Fleur::AssetsManager::LoadImage2DFromColor(std::string
 
     uint32_t colorData = color.Data();
 
-    Fleur::Memory::FleurAllocator<unsigned char> alloc;
-    unsigned char* data = alloc.allocate(size);
+    Fleur::Memory::FleurAllocator<unsigned char> allocator;
+    unsigned char* data = allocator.allocate(size);
     for (size_t i = 0; i < width * height; ++i)
     {
         std::memcpy(data + i * channels, &colorData, channels);

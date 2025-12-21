@@ -35,7 +35,6 @@ concept is_graphic_resource = requires(Resource t) {
 namespace Fleur::Graphics
 {
 
-
 class FLEUR_API Renderer : public Service<Renderer>, public IUpdatable
 {
 public:
@@ -55,7 +54,7 @@ public:
     // IRenderer;
     void DrawModel(ERenderStage stage, const Model* model, glm::mat4 modelPos);
 
-    void DrawQuad(Color backgroundColor, Fleur::Graphics::Rect);
+    void DrawQuad(Color backgroundColor, Rect rect);
     void DrawLine();
 
     // IUpdatable
@@ -153,6 +152,8 @@ private:
 
     void SkyboxPass() const;
     void StaticGeometryPass() const;
+
+    Model* m_QuadModel;
 
 protected:
     void OnInit();

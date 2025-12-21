@@ -183,7 +183,7 @@ void Fleur::Application::Init(ApplicationBootSettings& settings)
     auto fileSystem = ServiceLocator::instance().Register<Fleur::FS::FileSystem>();
     fileSystem.value()->Init();
 
-    auto assetsManager = ServiceLocator::instance().Register<Fleur::AssetsManager>();
+    auto assetsManager = ServiceLocator::instance().Register<Fleur::AssetsManager>(ModelProcessor::CGLTF);
     auto renderer = ServiceLocator::instance().Register<Renderer>(Fleur::Graphics::EGraphicsAPI::OpenGL, std::make_unique<PostLoadToolchain>());
     renderer.value()->Init();
     renderer.value()->SetVSync(settings.Vsync);

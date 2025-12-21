@@ -19,6 +19,10 @@ class Model;
 
 namespace Fleur
 {
+enum ModelProcessor
+{
+    CGLTF
+};
 enum EFailure
 {
     WRONG_PATH,
@@ -95,7 +99,7 @@ public:
     friend class Application;
     friend struct Service<AssetsManager>;
 
-    AssetsManager();
+    AssetsManager(ModelProcessor processor);
     ~AssetsManager();
 
     [[nodiscard]] CONST_SHARED_RES(Image2D) LoadImage2DFromMemory(std::string_view name, bool flipVertical, unsigned char* data, size_t sizeBytes);
@@ -230,6 +234,8 @@ private:
     std::atomic<uint32_t> m_CubemapImagesCount;
 
     uint16_t ImageChannels(std::string_view image2DExt);
+
+    ModelProcessor m_ModelProcesor;
 
     template <typename Map>
     bool is_already_loaded(const Map& map, const std::string& key, std::shared_ptr<ResourceHandle<typename Map::mapped_type::element_type>>& OUT handleOut)
