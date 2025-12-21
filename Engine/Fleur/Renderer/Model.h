@@ -15,11 +15,21 @@ class Material;
 
 class FLEUR_API Model
 {
+    friend class CGLTFModelFabric;
+    friend class MeshBuilder;
+
 public:
     class FLEUR_API Primitive
     {
     public:
+        enum PrimitiveShape
+        {
+            Quad,
+            Sphere,
+            Trinagle
+        };
         Primitive(const cgltf_primitive* primitive, uint32_t material, std::vector<Fleur::Graphics::VertexData>& vertices, std::vector<uint32_t>& indices);
+        Primitive(uint32_t vertexStart, uint32_t vertexCount, uint32_t indexStart, uint32_t indexCount, uint32_t materialIdx);
         ~Primitive() = default;
 
         inline uint32_t VertexCount() const
@@ -79,7 +89,9 @@ public:
     class FLEUR_API Mesh
     {
     public:
+        Mesh(std::string_view name, uint32_t vertexStart, uint32_t indexStart);
         Mesh(cgltf_mesh* mesh, const cgltf_material* baseMaterials, std::vector<Fleur::Graphics::VertexData>& vertices, std::vector<uint32_t>& indices);
+        Mesh(std::string_view name);
         ~Mesh() = default;
 
         inline std::string_view Name() const
@@ -98,6 +110,8 @@ public:
             return static_cast<uint32_t>(m_Primitives.size());
         }
 
+        void AddPrimitive(uint32_t vertexStart, uint32_t vertexCount, uint32_t indexStart, uint32_t indexCount, uint32_t materialIdx);
+
     private:
         std::vector<Primitive> m_Primitives;
 
@@ -111,9 +125,24 @@ public:
         uint32_t m_MeshIndicesCount;
     };
 
-    Model(std::string_view modelName, cgltf_data* data);
-    Model(std::string_view modelName);
+    class FLEUR_API MeshBuilder
+    {
+    public:
+        MeshBuilder(std::string_view name, Model* model);
+        MeshBuilder& AddPrimitive(Primitive::PrimitiveShape shape);
+        void Commit();
 
+    private:
+        std::string_view m_Name;
+        Model* m_Model;
+        uint32_t m_VertexStart;
+        uint32_t m_VertexCount;
+        uint32_t m_IndexStart;
+        uint32_t m_IndexCount;
+        Model::Mesh m_Mesh;
+    };
+
+    Model(std::string_view modelName);
     ~Model() = default;
 
     Model(Model&& other) noexcept;
@@ -152,6 +181,11 @@ public:
 
     const Material* GetMaterial(uint32_t idx) const;
 
+    Mesh* AddMesh(std::string_view name);
+    static Model* QuadModel();
+
+    MeshBuilder CreateSubmesh(std::string_view name);
+
 private:
     std::string m_Name;
     uint32_t m_MeshCount;
@@ -162,8 +196,27 @@ private:
     std::vector<Model::Mesh> m_Meshes;
 
     std::vector<Material> m_Materials;
-
-    void process_model(cgltf_data* data, bool async = true);
 };
 
+class ModelFabricBase
+{
+public:
+    ModelFabricBase() = default;
+    virtual ~ModelFabricBase() = default;
+
+    virtual Model* ProcessModel(bool async = true) = 0;
+};
+
+class CGLTFModelFabric : public ModelFabricBase
+{
+public:
+    CGLTFModelFabric(std::string_view name, const cgltf_data const* data);
+    virtual ~CGLTFModelFabric() override = default;
+
+    virtual Model* ProcessModel(bool async = true) override;
+
+private:
+    const cgltf_data* const m_Data;
+    std::string_view m_Name;
+};
 }  // namespace Fleur::Graphics

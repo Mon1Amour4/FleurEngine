@@ -14,6 +14,7 @@ Fleur::Graphics::Renderer::Renderer(EGraphicsAPI api, std::unique_ptr<Fleur::IRe
     , m_Renderer(api)
     , m_Toolchain(std::move(toolchain))
 {
+    m_QuadModel = Model::QuadModel();
 }
 
 std::shared_ptr<Fleur::Graphics::Texture> Fleur::Graphics::Renderer::Load_Texture(std::string_view path)
@@ -174,6 +175,8 @@ void Fleur::Graphics::Renderer::OnShutdown()
 {
     m_Device->Release();
     m_Swapchain->Release();
+
+    delete m_QuadModel;
 }
 
 std::shared_ptr<Fleur::Graphics::Texture> Fleur::Graphics::Renderer::GetLoadedTexture(std::string_view path) const
@@ -188,55 +191,6 @@ std::shared_ptr<Fleur::Graphics::Texture> Fleur::Graphics::Renderer::GetLoadedTe
         return it->second;
     else
         return m_Textures.find("fallback")->second;
-}
-
-void Fleur::Graphics::Renderer::DrawModel(ERenderStage stage, const Model* model, glm::mat4 model_pos)
-{
-    switch (stage)
-    {
-    case STATIC_GEOMETRY:
-    {
-        auto it = m_StaticGeometryModels.find(model->GetName().data());
-        if (it != m_StaticGeometryModels.end())
-        {
-            it->second.ModelMatrix = model_pos;
-            return;
-        }
-
-        DrawInfo draw{model, model_pos};
-
-        draw.VertexGlobalOffsetBytes =
-            m_StaticGeometryCmd->UpdateBufferSubData<VertexData>(Buffer::Vertex, std::span(model->GetVerticesData(), model->GetVertexCount()));
-
-        draw.IndexGlobalOffsetBytes = m_StaticGeometryCmd->UpdateBufferSubData(Buffer::Index, std::span(model->GetIndicesData(), model->GetIndicesCount()));
-
-        m_StaticGeometryModels.emplace(model->GetName().data(), draw);
-        m_StaticGeometryModelsVector.emplace_back(draw);
-        break;
-    }
-    case GIZMO:
-    {
-        auto it = m_GizmoModels.find(model->GetName().data());
-        if (it != m_GizmoModels.end())
-        {
-            it->second.ModelMatrix = model_pos;
-            return;
-        }
-
-        DrawInfo draw{model, model_pos};
-
-        draw.VertexGlobalOffsetBytes =
-            m_GizmoCmd->UpdateBufferSubData<VertexData>(Buffer::Vertex, std::span(model->GetVerticesData(), model->GetVertexCount()));
-
-        draw.IndexGlobalOffsetBytes = m_GizmoCmd->UpdateBufferSubData<uint32_t>(Buffer::Index, std::span(model->GetIndicesData(), model->GetIndicesCount()));
-
-        m_GizmoModels.emplace(model->GetName().data(), draw);
-        m_GizmoModelsVector.emplace_back(draw);
-        break;
-    }
-    case DYNAMIC_DRAW:
-        break;
-    }
 }
 
 void Fleur::Graphics::Renderer::Clear()
@@ -501,4 +455,63 @@ void Fleur::Graphics::Renderer::StaticGeometryPass() const
         m_StaticGeometryCmd->Submit();
     }
     m_StaticGeometryCmd->PopDebugGroup();
+}
+
+void Fleur::Graphics::Renderer::DrawModel(ERenderStage stage, const Model* model, glm::mat4 model_pos)
+{
+    switch (stage)
+    {
+    case STATIC_GEOMETRY:
+    {
+        auto it = m_StaticGeometryModels.find(model->GetName().data());
+        if (it != m_StaticGeometryModels.end())
+        {
+            it->second.ModelMatrix = model_pos;
+            return;
+        }
+
+        DrawInfo draw{model, model_pos};
+
+        draw.VertexGlobalOffsetBytes =
+            m_StaticGeometryCmd->UpdateBufferSubData<VertexData>(Buffer::Vertex, std::span(model->GetVerticesData(), model->GetVertexCount()));
+
+        draw.IndexGlobalOffsetBytes = m_StaticGeometryCmd->UpdateBufferSubData(Buffer::Index, std::span(model->GetIndicesData(), model->GetIndicesCount()));
+
+        m_StaticGeometryModels.emplace(model->GetName().data(), draw);
+        m_StaticGeometryModelsVector.emplace_back(draw);
+        break;
+    }
+    case GIZMO:
+    {
+        auto it = m_GizmoModels.find(model->GetName().data());
+        if (it != m_GizmoModels.end())
+        {
+            it->second.ModelMatrix = model_pos;
+            return;
+        }
+
+        DrawInfo draw{model, model_pos};
+
+        draw.VertexGlobalOffsetBytes =
+            m_GizmoCmd->UpdateBufferSubData<VertexData>(Buffer::Vertex, std::span(model->GetVerticesData(), model->GetVertexCount()));
+
+        draw.IndexGlobalOffsetBytes = m_GizmoCmd->UpdateBufferSubData<uint32_t>(Buffer::Index, std::span(model->GetIndicesData(), model->GetIndicesCount()));
+
+        m_GizmoModels.emplace(model->GetName().data(), draw);
+        m_GizmoModelsVector.emplace_back(draw);
+        break;
+    }
+    case DYNAMIC_DRAW:
+        break;
+    }
+}
+void Fleur::Graphics::Renderer::DrawQuad(Color backgroundColor, Rect rect)
+{
+    /*m_TemporaryModels.emplace_back(Fleur::Graphics::Model("TempQuadModel"));
+    auto it = m_GizmoModels.find(model->GetName().data());
+    if (it != m_GizmoModels.end())
+    {
+        it->second.ModelMatrix = model_pos;
+        return;
+    }*/
 }
