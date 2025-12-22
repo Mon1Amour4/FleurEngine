@@ -507,3 +507,12 @@ void Fleur::Graphics::Renderer::StaticGeometryPass() const
     }
     m_StaticGeometryCmd->PopDebugGroup();
 }
+
+Fleur::Graphics::QuadRenderer::QuadRenderer(Material* material, Shader* pixelShader)
+    : m_Material(nullptr)
+    , m_Shader(nullptr)
+{
+    if (material)
+    {
+    }
+}
