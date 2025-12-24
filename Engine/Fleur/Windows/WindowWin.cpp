@@ -1,7 +1,5 @@
 ﻿#include "WindowWin.h"
 
-#include <glad/wgl.h>
-
 #include "InputWin.h"
 #include "KeyCodesWin.h"
 #include "Log.h"
@@ -108,61 +106,62 @@ LRESULT CALLBACK Fleur::WindowWin::WindowProcStatic(HWND hWnd, UINT uMsg, WPARAM
 
 void Fleur::WindowWin::InitOpenGLExtensions()
 {
-    WNDCLASSA window_class = {
-        .style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC,
-        .lpfnWndProc = DefWindowProcA,
-        .hInstance = GetModuleHandle(nullptr),
-        .lpszClassName = "Dummy_Window",
-    };
+    // WNDCLASSA window_class = {
+    //     .style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC,
+    //     .lpfnWndProc = DefWindowProcA,
+    //     .hInstance = GetModuleHandle(nullptr),
+    //     .lpszClassName = "Dummy_Window",
+    // };
 
-    if (!RegisterClassA(&window_class))
-        FL_CORE_ERROR("Failed to register dummy OpenGL window");
+    // if (!RegisterClassA(&window_class))
+    //     FL_CORE_ERROR("Failed to register dummy OpenGL window");
 
-    HWND dummyWindow = CreateWindowExA(0, window_class.lpszClassName, "Dummy OpenGL Window", 0, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0,
-                                       0, window_class.hInstance, nullptr);
-    if (!dummyWindow)
-        FL_CORE_ERROR("Failed to create dummy OpenGL window.");
+    // HWND dummyWindow = CreateWindowExA(0, window_class.lpszClassName, "Dummy OpenGL Window", 0, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+    // 0,
+    //                                    0, window_class.hInstance, nullptr);
+    // if (!dummyWindow)
+    //     FL_CORE_ERROR("Failed to create dummy OpenGL window.");
 
-    HDC dummyDC = GetDC(dummyWindow);
+    // HDC dummyDC = GetDC(dummyWindow);
 
-    PIXELFORMATDESCRIPTOR pfd = {};
-    pfd.nSize = sizeof(pfd);
-    pfd.nVersion = 1;
-    pfd.iPixelType = PFD_TYPE_RGBA;
-    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-    pfd.cColorBits = 32;
-    pfd.cAlphaBits = 8;
-    pfd.iLayerType = PFD_MAIN_PLANE;
-    pfd.cDepthBits = 24;
-    pfd.cStencilBits = 8;
+    // PIXELFORMATDESCRIPTOR pfd = {};
+    // pfd.nSize = sizeof(pfd);
+    // pfd.nVersion = 1;
+    // pfd.iPixelType = PFD_TYPE_RGBA;
+    // pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    // pfd.cColorBits = 32;
+    // pfd.cAlphaBits = 8;
+    // pfd.iLayerType = PFD_MAIN_PLANE;
+    // pfd.cDepthBits = 24;
+    // pfd.cStencilBits = 8;
 
-    const int pixelFormat = ChoosePixelFormat(dummyDC, &pfd);
-    if (!pixelFormat)
-    {
-        FL_CORE_ERROR("Failed to find a suitable pixel format.");
-    }
-    if (!SetPixelFormat(dummyDC, pixelFormat, &pfd))
-    {
-        FL_CORE_ERROR("Failed to set the pixel format.");
-    }
+    // const int pixelFormat = ChoosePixelFormat(dummyDC, &pfd);
+    // if (!pixelFormat)
+    //{
+    //     FL_CORE_ERROR("Failed to find a suitable pixel format.");
+    // }
+    // if (!SetPixelFormat(dummyDC, pixelFormat, &pfd))
+    //{
+    //     FL_CORE_ERROR("Failed to set the pixel format.");
+    // }
 
-    const HGLRC dummyContext = wglCreateContext(dummyDC);
-    if (!dummyContext)
-    {
-        FL_CORE_ERROR("Failed to create a dummy OpenGL rendering context.");
-    }
+    // const HGLRC dummyContext = wglCreateContext(dummyDC);
+    // if (!dummyContext)
+    //{
+    //     FL_CORE_ERROR("Failed to create a dummy OpenGL rendering context.");
+    // }
 
-    if (!wglMakeCurrent(dummyDC, dummyContext))
-    {
-        FL_CORE_ERROR("Failed to activate dummy OpenGL rendering context.");
-    }
+    // if (!wglMakeCurrent(dummyDC, dummyContext))
+    //{
+    //     FL_CORE_ERROR("Failed to activate dummy OpenGL rendering context.");
+    // }
 
-    gladLoaderLoadWGL(dummyDC);
+    //// gladLoaderLoadWGL(dummyDC);
 
-    wglMakeCurrent(dummyDC, 0);
-    wglDeleteContext(dummyContext);
-    ReleaseDC(dummyWindow, dummyDC);
-    DestroyWindow(dummyWindow);
+    // wglMakeCurrent(dummyDC, 0);
+    // wglDeleteContext(dummyContext);
+    // ReleaseDC(dummyWindow, dummyDC);
+    // DestroyWindow(dummyWindow);
 }
 
 LRESULT Fleur::WindowWin::WindowProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)

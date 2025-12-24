@@ -516,5 +516,5 @@ Fleur::Graphics::QuadRenderer::QuadRenderer(const Texture* texture)
     ctx.albedo_text.second = static_cast<const Fleur::Graphics::Texture*>(texture);
     m_Material = Material::CreateMaterial(ctx);
 
-    m_Shader = ShaderObject::CreateShaderObject("QuadShader", "static_geo.frag", )
+    // m_Shader = ShaderObject::CreateShaderObject("QuadShader", "static_geo.frag", )
 }

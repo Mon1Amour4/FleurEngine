@@ -23,6 +23,7 @@ class Texture;
 
 namespace Fleur
 {
+
 class FLEUR_API Application : public singleton<Application>
 {
     friend class singleton<Application>;

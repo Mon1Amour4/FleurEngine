@@ -6,6 +6,8 @@ SET(RENDERER_PUBLIC_INCLUDE_DIRECTORIES "")
 SET(RENDERER_PRIVATE_INCLUDE_DIRECTORIES "")
 
 SET(PROJECT_HEADERS
+    # Renderer
+    IRenderer.hpp  
     Buffer.h
     CommandBuffer.h
     CommandPool.h

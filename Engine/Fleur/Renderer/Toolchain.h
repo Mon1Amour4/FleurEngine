@@ -3,6 +3,7 @@
 #include <mutex>
 
 #include "Device.h"
+#include "IRenderer.hpp"
 #include "Image2D.h"
 #include "Texture.h"
 
