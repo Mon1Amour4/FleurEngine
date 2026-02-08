@@ -203,7 +203,6 @@ void Fleur::Application::Init(ApplicationBootSettings& settings)
 
     auto sponzasset = assetsManager->get()->LoadModelAsync("Sponza/Sponza.glb");
 
-    assetsManager->get()->LoadCubemapAsync("D:\\test.png", {.sourceLayout = CUBEMAP_SOURCE_LAYOUT_CROSS_LAYOUT});
 
     auto renderer = ServiceLocator::instance().Register<Renderer>(m_GraphicsAPI);
     renderer.value()->Init();
