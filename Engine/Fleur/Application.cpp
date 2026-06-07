@@ -171,9 +171,7 @@ void Fleur::Application::Init(ApplicationBootSettings& settings)
     renderer.value()->SetVSync(settings.Vsync);
 
     m_Scene = std::make_unique<Scene>();
-    m_Scene->Init();
-
-    auto sponzasset = assetsManager->get()->LoadModelAsync("Sponza/Sponza2.glb");
+    m_Scene->Init();  // requests its own model loads via AssetsManager
 
     assetsManager->get()->LoadCubemapAsync(
         "skybox.jpg", {.sourceLayout = CUBEMAP_SOURCE_LAYOUT_EQUIRECTANGULAR_IMAGE},
