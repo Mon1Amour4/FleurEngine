@@ -137,17 +137,24 @@ void Fleur::AssetsManager::PollMessages()
 
                 std::vector<Fleur::Graphics::FLDrawItem> items;
                 items.reserve(model->GetPrimitiveCount());
-                for (size_t meshIdx = 0; meshIdx < model->GetMeshCount(); meshIdx++)
+                // std::unordered_map<uint32_t, bool> uploadedMeshes;
+                for (size_t i = 0; i < model->GetMeshNodeCount(); i++)
                 {
-                    const auto& mesh = model->GetMeshData() + meshIdx;
-                    for (size_t primIdx = 0; primIdx < mesh->GetPrimitiveCount(); primIdx++)
+                    const auto& meshes = model->GetMeshData();
+                    const auto& node = model->GetMeshNodeData()[i];
+                    const auto& mesh = meshes[node.GetMeshIdx()];
+
+                    const auto& primitives = mesh.GetPrimitives();
+                    for (size_t j = 0; j < mesh.GetPrimitiveCount(); j++)
                     {
-                        const auto& primitive = mesh->GetPrimitives() + primIdx;
+                        const auto& primitive = primitives[j];
+
                         auto& item = items.emplace_back();
-                        item.material = model->GetMaterialsData()[primitive->GetMaterialIdx()];
-                        item.indexCount = primitive->GetIdxCount();
-                        item.indexStart = primitive->GetIdxStart();
-                        item.vertexStart = primitive->GetVertexStart();
+                        item.material = model->GetMaterialsData()[primitive.GetMaterialIdx()];
+                        item.indexCount = primitive.GetIdxCount();
+                        item.indexStart = primitive.GetIdxStart();
+                        item.vertexStart = primitive.GetVertexStart();
+                        item.nodeTransform = node.GetTransform();
                     }
                 }
                 renderer->Register(message.ID, model->GetVerticesData(), model->GetVertexCount(), model->GetIdxData(), model->GetIdxCount(), items.data(),

@@ -66,6 +66,7 @@ struct SGPUMaterial
 
 struct DrawInfo
 {
+    glm::mat4 transform{glm::identity<glm::mat4>()};
     FLAlphaMode bucket{FLAlphaMode::FL_OPAQUE};
 
     uint64_t indexCount{0};
@@ -90,6 +91,7 @@ struct DrawInfo
 SFLPushConstant MakePush(const DrawInfo& info)
 {
     return SFLPushConstant{
+        .nodeTransform = info.transform,
         .baseColorFactor = {info.material.baseColorFactor.r, info.material.baseColorFactor.g, info.material.baseColorFactor.b, info.material.baseColorFactor.a},
         .albedoIdx = info.material.albedo,
         .alphaCutoff = info.material.alphaCutoff};

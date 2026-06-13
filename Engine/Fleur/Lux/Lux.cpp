@@ -12,10 +12,6 @@
 
 namespace Lux
 {
-using AssetID = Fleur::Graphics::AssetID;
-using Color = Fleur::Graphics::Color;
-using IRenderer = Fleur::Graphics::IRenderer;
-using SAABB = Fleur::Graphics::SAABB;
 
 Renderer::Renderer()
 {

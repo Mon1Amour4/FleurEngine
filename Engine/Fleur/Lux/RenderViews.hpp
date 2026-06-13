@@ -21,6 +21,7 @@ struct SFLImageViewInfo
 
 struct FLDrawItem
 {
+    glm::mat4 nodeTransform;
     uint32_t indexStart;
     uint32_t indexCount;
     uint32_t vertexStart;

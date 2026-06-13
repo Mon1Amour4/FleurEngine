@@ -136,6 +136,28 @@ public:
         uint32_t m_MeshIndicesCount{0};
     };
 
+    class FLEUR_API Node
+    {
+    public:
+        Node(glm::mat4 transform, uint32_t idx)
+            : transform(transform)
+            , meshIdx(idx) {};
+
+        ~Node() = default;
+        uint32_t GetMeshIdx() const
+        {
+            return meshIdx;
+        }
+        glm::mat4 GetTransform() const
+        {
+            return transform;
+        }
+
+    private:
+        glm::mat4 transform{glm::identity<glm::mat4>()};
+        uint32_t meshIdx{0};
+    };
+
     Model() = default;
     Model(std::string_view modelName);
 
@@ -188,6 +210,15 @@ public:
 
     const FLMaterial* GetMaterial(uint32_t idx) const;
 
+    uint32_t GetMeshNodeCount() const
+    {
+        return m_WorldTransforms.size();
+    }
+    const Fleur::Graphics::Model::Node* GetMeshNodeData() const
+    {
+        return m_WorldTransforms.data();
+    }
+
     MeshBuilder CreateSubmesh(std::string_view meshName);
     static Model* QuadModel(Fleur::Graphics::FLMaterial&& material);
 
@@ -195,6 +226,7 @@ public:
     {
         std::vector<Fleur::Graphics::Model::Mesh> meshes;
         std::vector<Fleur::Graphics::FLMaterial> materials;
+        std::vector<Model::Node> world_transforms;
         std::vector<Fleur::Graphics::SVertexData> m_Vertices;
         std::vector<uint32_t> m_Indices;
         uint32_t modelVertexCount;
@@ -214,6 +246,7 @@ private:
     std::vector<Model::Mesh> m_Meshes;
 
     std::vector<FLMaterial> m_Materials;
+    std::vector<Fleur::Graphics::Model::Node> m_WorldTransforms;
 };
 
 class FLEUR_API MeshBuilder

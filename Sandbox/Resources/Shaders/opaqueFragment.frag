@@ -9,6 +9,7 @@ layout(set = 1, binding = 0) uniform sampler2D texSampler[];
 
 layout(push_constant) uniform PushConsts
 {
+    mat4 transform;
     vec4 baseColorFactor;
     uint materialIndex;
     float alphaCutoff;

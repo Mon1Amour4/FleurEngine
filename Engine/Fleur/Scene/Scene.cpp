@@ -31,11 +31,10 @@ void Scene::Init()
     // hands back synchronously (the id is assigned at registration, before the
     // load finishes); the renderer registers geometry under the same id later.
     auto assets = ServiceLocator::instance().GetService<AssetsManager>();
-    auto sponza = assets->LoadModelAsync("Sponza/Sponza2.glb");
+    // auto sponza = assets->LoadModelAsync("Sponza/Sponza2.glb");
+    auto sponza = assets->LoadModelAsync("Sponza/AlphaBlendModeTest.glb");
 
-    // auto sponza = assets->LoadModelAsync("Sponza/AlphaBlendModeTest.glb");
-
-    glm::mat4 transform = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 100.0f)), glm::vec3(0.1f));
+    glm::mat4 transform = glm::identity<glm::mat4>();
     m_Instances.push_back(SceneInstance{sponza->asset.handle, transform});
 }
 
@@ -74,11 +73,16 @@ void Scene::OnUpdate(float dtTime)
 
 void Scene::Submit(Lux::Renderer& renderer)
 {
-    for (const auto& instance : m_Instances) renderer.Draw(instance.model.id, instance.transform);
+    for (auto& instance : m_Instances)
+    {
+        instance.transform = glm::rotate<float>(instance.transform, glm::radians(1.0f), glm::vec3(0, 1, 0));
+        renderer.Draw(instance.model.id, instance.transform);
+    }
 }
 
 Lux::CameraView Scene::GetCamera() const
 {
     return Lux::CameraView{m_Camera->GetView(), m_Camera->GetProjection(), m_Camera->GetCameraForward()};
 }
+
 }  // namespace Fleur

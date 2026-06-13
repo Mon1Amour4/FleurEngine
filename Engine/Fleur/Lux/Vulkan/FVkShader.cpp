@@ -364,6 +364,7 @@ FVkPipeline* vk::FVkShader::GetPipeline(GetPipelineInfo& info)
         desc.shaderStages = &m_ShaderStages;
         desc.colorFormat = info.colorFormat;
         desc.depthFormat = info.depthFormat;
+        desc.colorBlendAttachment.blendEnable = info.blendEnable;
 
 
         pipeline->Init(m_Device, desc);

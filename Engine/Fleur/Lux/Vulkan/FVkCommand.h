@@ -2,10 +2,12 @@
 
 #include <vulkan/vulkan.h>
 
+#include <glm/mat4x4.hpp>
 #include <vector>
 
 struct SFLPushConstant
 {
+    glm::mat4 nodeTransform;
     float baseColorFactor[4]{1.0f};
     uint32_t albedoIdx{0};
     float alphaCutoff{0};
@@ -58,7 +60,7 @@ public:
     void BindDescriptorSets(VkPipelineLayout pipelineLayout, VkDescriptorSet* descriptorSets, uint32_t descriptorSetsCount);
 
     template <typename T>
-    void PushConstant(VkPipelineLayout pipelineLayout, VkShaderStageFlagBits shaderStage, T constant)
+    void PushConstant(VkPipelineLayout pipelineLayout, VkShaderStageFlags shaderStage, T constant)
     {
         vkCmdPushConstants(m_CommandBuffer, pipelineLayout, shaderStage, 0, sizeof(T), &constant);
     }

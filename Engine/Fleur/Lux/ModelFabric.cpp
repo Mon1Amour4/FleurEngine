@@ -12,12 +12,14 @@ Fleur::Graphics::CGLTFModelFabric::CGLTFModelFabric(std::string_view name, const
 
 Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::ProcessData(bool async)
 {
-    Fleur::Graphics::Model::SFLPostCreateInfo info{};
+    std::unordered_map<uint32_t, uint32_t> transformIdxMap;
 
+    Fleur::Graphics::Model::SFLPostCreateInfo info{};
     auto assetsManager = Fleur::ServiceLocator::instance().GetService<Fleur::AssetsManager>();
 
     info.meshes.reserve(m_Data->meshes_count);
     info.materials.reserve(m_Data->materials_count);
+    info.world_transforms.reserve(m_Data->nodes_count);
 
     int textureIdx = MAXINT;
     for (size_t i = 0; i < m_Data->materials_count; i++)
@@ -141,47 +143,66 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
         }
     }
 
-    m_Data->meshes[0].primitives[0];
-    for (size_t i = 0; i < info.meshes.capacity(); i++)
+    uint32_t meshesCount = m_Data->meshes_count;
+    uint32_t nodesCount = m_Data->nodes_count;
+    std::unordered_map<uint64_t, uint32_t> uploadedMeshes;
+    for (size_t i = 0; i < meshesCount; i++)
     {
-        auto cgltfMesh = (m_Data->meshes + i);
-        for (size_t j = 0; j < cgltfMesh->primitives_count; j++)
+        const auto cgltfMesh = &m_Data->meshes[i];
+        for (size_t j = 0; j < nodesCount; j++)
         {
-            auto primitive = cgltfMesh->primitives[j];
-            for (size_t k = 0; k < primitive.attributes_count; k++)
+            auto& node = m_Data->nodes[j];
+            if (node.mesh)
             {
-                auto attrib = primitive.attributes[k];
-                if (attrib.type == cgltf_attribute_type_position)
-                    info.modelVertexCount += static_cast<uint32_t>(attrib.data->count);
+                if (node.mesh == cgltfMesh)
+                {
+                    cgltf_float matrix[16];
+                    cgltf_node_transform_world(&node, matrix);
+                    info.world_transforms.emplace_back(glm::make_mat4(matrix), i);
+                    if (!uploadedMeshes.contains((uint64_t)node.mesh))
+                    {
+                        for (size_t j = 0; j < cgltfMesh->primitives_count; j++)
+                        {
+                            auto primitive = cgltfMesh->primitives[j];
+                            for (size_t k = 0; k < primitive.attributes_count; k++)
+                            {
+                                auto attrib = primitive.attributes[k];
+                                if (attrib.type == cgltf_attribute_type_position)
+                                    info.modelVertexCount += static_cast<uint32_t>(attrib.data->count);
+                            }
+                            info.modelIndicesCount += static_cast<uint32_t>(primitive.indices->count);
+                        }
+                        // Model::Mesh& modelMesh = model->m_Meshes.emplace_back();
+                        Model::Mesh& modelMesh = info.meshes.emplace_back();
+                        uploadedMeshes.emplace((uint64_t)node.mesh, info.meshes.size() - 1);
+                        modelMesh.m_Primitives.reserve(cgltfMesh->primitives_count);
+                        modelMesh.m_MeshName = cgltfMesh->name;
+                        modelMesh.m_MeshVertexStart = info.m_Vertices.size();
+                        modelMesh.m_MeshIndexStart = info.m_Indices.size();
+
+                        info.primitiveCount += cgltfMesh->primitives_count;
+                        for (size_t i = 0; i < cgltfMesh->primitives_count; i++)
+                        {
+                            cgltf_primitive cgltfPrimitive = cgltfMesh->primitives[i];
+                            uint32_t materialIdx = static_cast<uint32_t>(cgltfPrimitive.material - m_Data->materials);
+                            FLAlphaMode alphaMode = process_alpha_mode(cgltfPrimitive.material->alpha_mode);
+
+                            Model::Mesh::Primitive& meshPrimitive = modelMesh.m_Primitives.emplace_back(
+                                process_primitive(info.m_Vertices, info.m_Indices, modelMesh.m_AABB, cgltfPrimitive, materialIdx, alphaMode));
+
+                            modelMesh.m_MeshVertexCount += meshPrimitive.GetVertexCount();
+                            modelMesh.m_MeshIndicesCount += meshPrimitive.GetIdxCount();
+                        }
+                        modelMesh.m_AABB.center.x = (modelMesh.m_AABB.min.x + modelMesh.m_AABB.max.x) * 0.5;
+                        modelMesh.m_AABB.center.y = (modelMesh.m_AABB.min.y + modelMesh.m_AABB.max.y) * 0.5;
+                        modelMesh.m_AABB.center.z = (modelMesh.m_AABB.min.z + modelMesh.m_AABB.max.z) * 0.5;
+
+                        modelMesh.m_MeshVertexEnd = static_cast<uint32_t>(info.m_Vertices.size());
+                        modelMesh.m_MeshIndexEnd = static_cast<uint32_t>(info.m_Indices.size());
+                    }
+                }
             }
-            info.modelIndicesCount += static_cast<uint32_t>(primitive.indices->count);
         }
-        // Model::Mesh& modelMesh = model->m_Meshes.emplace_back();
-        Model::Mesh& modelMesh = info.meshes.emplace_back();
-        modelMesh.m_Primitives.reserve(cgltfMesh->primitives_count);
-        modelMesh.m_MeshName = cgltfMesh->name;
-        modelMesh.m_MeshVertexStart = info.m_Vertices.size();
-        modelMesh.m_MeshIndexStart = info.m_Indices.size();
-
-        info.primitiveCount += cgltfMesh->primitives_count;
-        for (size_t i = 0; i < cgltfMesh->primitives_count; i++)
-        {
-            cgltf_primitive cgltfPrimitive = cgltfMesh->primitives[i];
-            uint32_t materialIdx = static_cast<uint32_t>(cgltfPrimitive.material - m_Data->materials);
-            FLAlphaMode alphaMode = process_alpha_mode(cgltfPrimitive.material->alpha_mode);
-
-            Model::Mesh::Primitive& meshPrimitive = modelMesh.m_Primitives.emplace_back(
-                process_primitive(info.m_Vertices, info.m_Indices, modelMesh.m_AABB, cgltfPrimitive, materialIdx, alphaMode));
-
-            modelMesh.m_MeshVertexCount += meshPrimitive.GetVertexCount();
-            modelMesh.m_MeshIndicesCount += meshPrimitive.GetIdxCount();
-        }
-        modelMesh.m_AABB.center.x = (modelMesh.m_AABB.min.x + modelMesh.m_AABB.max.x) * 0.5;
-        modelMesh.m_AABB.center.y = (modelMesh.m_AABB.min.y + modelMesh.m_AABB.max.y) * 0.5;
-        modelMesh.m_AABB.center.z = (modelMesh.m_AABB.min.z + modelMesh.m_AABB.max.z) * 0.5;
-
-        modelMesh.m_MeshVertexEnd = static_cast<uint32_t>(info.m_Vertices.size());
-        modelMesh.m_MeshIndexEnd = static_cast<uint32_t>(info.m_Indices.size());
     }
 
     info.m_Vertices.reserve(info.modelVertexCount);

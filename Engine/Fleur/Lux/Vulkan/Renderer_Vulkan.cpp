@@ -446,6 +446,7 @@ FVkPipeline* vk::backend::impl::createGeometryPipeline(Fleur::Graphics::SFLShade
     opaqueShader.Init(m_Device->GetLogicalDevice(), shaderCreateInfo);
 
     vk::GetPipelineInfo pipelineInfo{};
+    pipelineInfo.blendEnable = false;
     pipelineInfo.cullMode = VK_CULL_MODE_BACK_BIT;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
     pipelineInfo.depthTestEnable = true;
@@ -475,6 +476,7 @@ FVkPipeline* vk::backend::impl::createTransparentPipeline(Fleur::Graphics::SFLSh
         opaqueShader.Init(m_Device->GetLogicalDevice(), shaderCreateInfo);
 
     vk::GetPipelineInfo pipelineInfo{};
+    pipelineInfo.blendEnable = true;
     pipelineInfo.cullMode = VK_CULL_MODE_BACK_BIT;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
     pipelineInfo.depthTestEnable = true;
@@ -598,7 +600,6 @@ void vk::backend::impl::createDescriptorSets()
 void vk::backend::impl::updateUniformBuffer(uint32_t currentImage, Fleur::Graphics::SFLGeometryUBO* pUbo)
 {
     // proj is already Vulkan-flipped once in m_CameraData (beginFrame) — no per-consumer flip.
-    pUbo->model = glm::mat4(1.0f);
     m_UniformBuffers[m_CurrentFrame].MemCopy(pUbo, sizeof(*pUbo));
 }
 
@@ -1069,7 +1070,7 @@ bool vk::backend::impl::beginFrame(Fleur::Graphics::SFLCameraData& cameraData)
     m_CameraData = cameraData;
     m_CameraData.proj[1][1] *= -1;  // Vulkan Y-flip — single source for all VK passes (geometry/skybox/debug)
 
-    Fleur::Graphics::SFLGeometryUBO ubo{glm::mat4(1.0f), m_CameraData.view, m_CameraData.proj};
+    Fleur::Graphics::SFLGeometryUBO ubo{m_CameraData.view, m_CameraData.proj};
     updateUniformBuffer(m_CurrentFrame, &ubo);
 
     vkResetCommandPool(m_Device->GetLogicalDevice(), m_FrameContext->m_CommandPools[m_CurrentFrame].GetCommandPool(), 0);
@@ -1133,7 +1134,7 @@ void vk::backend::impl::endFrame()
         for (auto& it : m_TransparentDraws)
         {
             SFLPushConstant pushConstant = MakePush(it);
-            cmd.PushConstant(m_GeometryPipeline->GetPipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, pushConstant);
+            cmd.PushConstant(m_GeometryPipeline->GetPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT || VK_SHADER_STAGE_FRAGMENT_BIT, pushConstant);
             cmd.DrawIndexed(it.indexCount, it.indexOffset, it.vertexOffset);
         }
     }
@@ -1204,6 +1205,7 @@ void vk::backend::impl::registerModel(AssetID id, const SVertexData* vertices, u
         draw.indexOffset = globalIndexOffset + item.indexStart;
         draw.vertexOffset = globalVertexOffset;
         draw.bucket = item.material.mode;
+        draw.transform = item.nodeTransform;
     }
 }
 
@@ -1213,28 +1215,36 @@ void vk::backend::impl::unregisterModel(AssetID id)
     // TODO: reclaim geometry buffer space (bump allocator has no free; needs a sub-allocator).
 }
 
-void vk::backend::impl::drawModel(AssetID id, const glm::mat4& /*transform*/)
+void vk::backend::impl::drawModel(AssetID id, const glm::mat4& modelTransform)
 {
     auto it = m_RegisteredModels.find(id);
     if (it == m_RegisteredModels.end())
         return;
 
-    // m_TransparentDraws.clear();
-    //  TODO: per-draw transform via push-constant (needs vertex shader change). Identity for now.
+    m_TransparentDraws.clear();
+    //  TODO: per-draw nodeTransform via push-constant (needs vertex shader change). Identity for now.
     auto& cmd = m_FrameContext->m_CommandBuffers[m_CurrentFrame];
     for (const auto& draw : it->second)
     {
-        if (draw.bucket == FLAlphaMode::FL_OPAQUE || draw.bucket == FLAlphaMode::FL_MASK)
+        DrawInfo transfomedDraw{draw};
+        // ORDER RULE (glm is column-major, v' = M * v): matrices compose RIGHT-to-LEFT -
+        // the rightmost matrix is applied to the vertex FIRST.
+        //   final = modelTransform * nodeWorld
+        //     nodeWorld      (right) runs first: vertex -> node's place inside the model
+        //     modelTransform (left)  runs next:  model  -> world
+        // Mnemonic: outer/parent space on the LEFT, inner/local space on the RIGHT.
+        transfomedDraw.transform = modelTransform * transfomedDraw.transform;
+        if (draw.bucket == FLAlphaMode::FL_OPAQUE || draw.bucket == FLAlphaMode::FL_MASK /*|| draw.bucket == FLAlphaMode::FL_BLEND*/)
         {
-            SFLPushConstant pushConstant = MakePush(draw);
-            cmd.PushConstant(m_GeometryPipeline->GetPipelineLayout(), VK_SHADER_STAGE_FRAGMENT_BIT, pushConstant);
+            SFLPushConstant pushConstant = MakePush(transfomedDraw);
+            cmd.PushConstant(m_GeometryPipeline->GetPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT || VK_SHADER_STAGE_FRAGMENT_BIT, pushConstant);
             cmd.DrawIndexed(draw.indexCount, draw.indexOffset, draw.vertexOffset);
         }
         else
         {
-            m_TransparentDraws.push_back(draw);
-            /*std::sort(m_TransparentDraws.begin(), m_TransparentDraws.end(),
-                      [](const DrawInfo& a, const DrawInfo& b) { return a.material.alphaCutoff < b.material.alphaCutoff; });*/
+            m_TransparentDraws.push_back(transfomedDraw);
+            /* std::sort(m_TransparentDraws.begin(), m_TransparentDraws.end(),
+                       [](const DrawInfo& a, const DrawInfo& b) { return a.material.alphaCutoff < b.material.alphaCutoff; });*/
         }
     }
 }
