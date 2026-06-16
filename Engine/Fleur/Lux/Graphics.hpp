@@ -1,7 +1,8 @@
 #pragma once
 
-#include "glm/glm.hpp"
+#define NODE_TRANSFORMS_MAX_CUP 1023
 
+#include "glm/glm.hpp"
 namespace Fleur::Graphics
 {
 using AssetID = uint32_t;
@@ -57,6 +58,12 @@ struct SFLCameraData
     glm::vec3 cameraDir;
     glm::mat4 view;
     glm::mat4 proj;
+};
+
+struct SFLSSBODescriptorBuffer
+{
+    glm::mat4 modelTransform;
+    glm::mat4 nodeTransforms[NODE_TRANSFORMS_MAX_CUP];
 };
 
 struct SFLGeometryUBO

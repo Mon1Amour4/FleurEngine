@@ -19,7 +19,7 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
 
     info.meshes.reserve(m_Data->meshes_count);
     info.materials.reserve(m_Data->materials_count);
-    info.world_transforms.reserve(m_Data->nodes_count);
+    info.worldTransforms.reserve(m_Data->nodes_count);
 
     int textureIdx = MAXINT;
     for (size_t i = 0; i < m_Data->materials_count; i++)
@@ -143,9 +143,11 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
         }
     }
 
+    PrintNodeMeshes(m_Data);
+
     uint32_t meshesCount = m_Data->meshes_count;
     uint32_t nodesCount = m_Data->nodes_count;
-    std::unordered_map<uint64_t, uint32_t> uploadedMeshes;
+    std::unordered_map<std::uintptr_t, uint32_t> uploadedMeshes;
     for (size_t i = 0; i < meshesCount; i++)
     {
         const auto cgltfMesh = &m_Data->meshes[i];
@@ -158,8 +160,9 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
                 {
                     cgltf_float matrix[16];
                     cgltf_node_transform_world(&node, matrix);
-                    info.world_transforms.emplace_back(glm::make_mat4(matrix), i);
-                    if (!uploadedMeshes.contains((uint64_t)node.mesh))
+                    info.worldTransforms.emplace_back(glm::make_mat4(matrix));
+
+                    if (!uploadedMeshes.contains(reinterpret_cast<std::uintptr_t>(node.mesh)))
                     {
                         for (size_t j = 0; j < cgltfMesh->primitives_count; j++)
                         {
@@ -172,9 +175,9 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
                             }
                             info.modelIndicesCount += static_cast<uint32_t>(primitive.indices->count);
                         }
-                        // Model::Mesh& modelMesh = model->m_Meshes.emplace_back();
+
                         Model::Mesh& modelMesh = info.meshes.emplace_back();
-                        uploadedMeshes.emplace((uint64_t)node.mesh, info.meshes.size() - 1);
+                        uploadedMeshes.emplace(reinterpret_cast<std::uintptr_t>(node.mesh), info.meshes.size() - 1);
                         modelMesh.m_Primitives.reserve(cgltfMesh->primitives_count);
                         modelMesh.m_MeshName = cgltfMesh->name;
                         modelMesh.m_MeshVertexStart = info.m_Vertices.size();
@@ -199,7 +202,11 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
 
                         modelMesh.m_MeshVertexEnd = static_cast<uint32_t>(info.m_Vertices.size());
                         modelMesh.m_MeshIndexEnd = static_cast<uint32_t>(info.m_Indices.size());
+
+                        info.instanceBatches.emplace_back(info.meshes.size() - 1, 0, info.worldTransforms.size() - 1);
                     }
+
+                    info.instanceBatches.back().instanceCount++;
                 }
             }
         }
@@ -339,5 +346,29 @@ Fleur::Graphics::FLAlphaMode Fleur::Graphics::CGLTFModelFabric::process_alpha_mo
     default:
         return FLAlphaMode::FL_OPAQUE;
         break;
+    }
+}
+
+void Fleur::Graphics::CGLTFModelFabric::PrintNodeMeshes(const cgltf_data* data)
+{
+    if (!data)
+        return;
+
+    for (cgltf_size i = 0; i < data->nodes_count; ++i)
+    {
+        const cgltf_node& node = data->nodes[i];
+
+        std::cout << "node[" << i << "] ";
+
+        if (!node.mesh)
+        {
+            std::cout << "mesh: nullptr\n";
+            continue;
+        }
+
+        auto meshIndex = node.mesh - data->meshes;
+
+        std::cout << "node_addr: " << &node << " mesh_addr: " << node.mesh << " mesh_index: " << meshIndex << " node_name: " << (node.name ? node.name : "null")
+                  << " mesh_name: " << (node.mesh->name ? node.mesh->name : "null") << "\n";
     }
 }

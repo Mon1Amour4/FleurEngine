@@ -1,14 +1,24 @@
 #version 450
 
+#define NODE_TRANSFORMS_MAX_CUP 1023
+
+#extension GL_KHR_vulkan_glsl : enable
+
 layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
 } ubo;
 
+layout(std430, set = 2, binding = 0) readonly buffer SsboBuf
+{
+    mat4 modelTransform; 
+    mat4 nodeTransforms[NODE_TRANSFORMS_MAX_CUP];
+} ssbo;
+
 layout(push_constant) uniform PushConsts
 {
-    mat4 nodeTransform;
     vec4 baseColorFactor;
+    uint nodeTransformsStartIdx;
     uint materialIndex;
     float alphaCutoff;
 } pc;
@@ -20,6 +30,6 @@ layout(location = 2) in vec3 inNormal;
 layout(location = 0) out vec2 fragTexCoord;
 
 void main() {
-    gl_Position = ubo.proj * ubo.view * pc.nodeTransform * vec4(inPosition, 1.0);
+    gl_Position = ubo.proj * ubo.view * ssbo.modelTransform * ssbo.nodeTransforms[pc.nodeTransformsStartIdx + gl_InstanceIndex] * vec4(inPosition, 1.0);
     fragTexCoord = inTexCoord;
 }

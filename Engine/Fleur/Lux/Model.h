@@ -136,26 +136,11 @@ public:
         uint32_t m_MeshIndicesCount{0};
     };
 
-    class FLEUR_API Node
+    struct FLMeshInstanceBatch
     {
-    public:
-        Node(glm::mat4 transform, uint32_t idx)
-            : transform(transform)
-            , meshIdx(idx) {};
-
-        ~Node() = default;
-        uint32_t GetMeshIdx() const
-        {
-            return meshIdx;
-        }
-        glm::mat4 GetTransform() const
-        {
-            return transform;
-        }
-
-    private:
-        glm::mat4 transform{glm::identity<glm::mat4>()};
         uint32_t meshIdx{0};
+        uint32_t instanceCount{0};
+        uint32_t transformStartIdx{0};
     };
 
     Model() = default;
@@ -210,15 +195,6 @@ public:
 
     const FLMaterial* GetMaterial(uint32_t idx) const;
 
-    uint32_t GetMeshNodeCount() const
-    {
-        return m_WorldTransforms.size();
-    }
-    const Fleur::Graphics::Model::Node* GetMeshNodeData() const
-    {
-        return m_WorldTransforms.data();
-    }
-
     MeshBuilder CreateSubmesh(std::string_view meshName);
     static Model* QuadModel(Fleur::Graphics::FLMaterial&& material);
 
@@ -226,7 +202,10 @@ public:
     {
         std::vector<Fleur::Graphics::Model::Mesh> meshes;
         std::vector<Fleur::Graphics::FLMaterial> materials;
-        std::vector<Model::Node> world_transforms;
+
+        std::vector<FLMeshInstanceBatch> instanceBatches;
+        std::vector<glm::mat4> worldTransforms;
+
         std::vector<Fleur::Graphics::SVertexData> m_Vertices;
         std::vector<uint32_t> m_Indices;
         uint32_t modelVertexCount;
@@ -235,18 +214,38 @@ public:
     };
     void PostCreate(SFLPostCreateInfo& info);
 
+    const glm::mat4* GetNodeTransforms() const
+    {
+        return m_WorldTransforms.data();
+    }
+    const uint32_t GetNodeTransformsCount() const
+    {
+        return m_WorldTransforms.size();
+    }
+    const Model::FLMeshInstanceBatch* GetInstanceBatchesData() const
+    {
+        return m_MeshInstanceBatches.data();
+    }
+    const uint32_t GetInstanceBatchesCount() const
+    {
+        return m_MeshInstanceBatches.size();
+    }
+
 private:
     std::string m_Name;
     uint32_t m_MeshCount{0};
     uint32_t m_PrimitiveCount{0};
     uint32_t m_ModelVertexCount{0};
     uint32_t m_ModelIndicesCount{0};
+
+    std::vector<Model::Mesh> m_Meshes;
     std::vector<Fleur::Graphics::SVertexData> m_Vertices;
     std::vector<uint32_t> m_Indices;
-    std::vector<Model::Mesh> m_Meshes;
 
     std::vector<FLMaterial> m_Materials;
-    std::vector<Fleur::Graphics::Model::Node> m_WorldTransforms;
+
+    std::vector<FLMeshInstanceBatch> m_MeshInstanceBatches;
+    std::vector<glm::mat4> m_WorldTransforms;
 };
 
 class FLEUR_API MeshBuilder
