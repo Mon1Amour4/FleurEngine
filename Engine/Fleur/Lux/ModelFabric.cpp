@@ -12,7 +12,7 @@ Fleur::Graphics::CGLTFModelFabric::CGLTFModelFabric(std::string_view name, const
 
 Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::ProcessData(bool async)
 {
-    std::unordered_map<uint32_t, uint32_t> transformIdxMap;
+    UNUSED(async);
 
     Fleur::Graphics::Model::SFLPostCreateInfo info{};
     auto assetsManager = Fleur::ServiceLocator::instance().GetService<Fleur::AssetsManager>();
@@ -21,7 +21,6 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
     info.materials.reserve(m_Data->materials_count);
     info.worldTransforms.reserve(m_Data->nodes_count);
 
-    int textureIdx = MAXINT;
     for (size_t i = 0; i < m_Data->materials_count; i++)
     {
         if ((m_Data->materials + i)->has_pbr_metallic_roughness)
@@ -203,17 +202,14 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
                         modelMesh.m_MeshVertexEnd = static_cast<uint32_t>(info.m_Vertices.size());
                         modelMesh.m_MeshIndexEnd = static_cast<uint32_t>(info.m_Indices.size());
 
-                        info.instanceBatches.emplace_back(info.meshes.size() - 1, 0, info.worldTransforms.size() - 1);
+                        info.meshInstance.emplace_back(info.meshes.size() - 1, 0, info.worldTransforms.size() - 1);
                     }
 
-                    info.instanceBatches.back().instanceCount++;
+                    info.meshInstance.back().drawCount++;
                 }
             }
         }
     }
-
-    info.m_Vertices.reserve(info.modelVertexCount);
-    info.m_Indices.reserve(info.modelIndicesCount);
 
     return info;
 }

@@ -11,6 +11,7 @@ layout(push_constant) uniform PushConsts
 {
     vec4 baseColorFactor;
     uint nodeTransformsStartIdx;
+    uint modelTransformIdx;
     uint materialIndex;
     float alphaCutoff;
 } pc;

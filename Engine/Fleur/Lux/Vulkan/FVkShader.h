@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 
 #include <functional>
+#include <map>
 #include <unordered_map>
 
 #include "FVkPipeline.h"
@@ -155,12 +156,12 @@ private:
 
 
     std::vector<VkPushConstantRange> m_PushConstants;
-    std::unordered_map<uint32_t, std::vector<VkDescriptorSetLayoutBinding>> m_GlobalDescriptorSetLayoutBindingsMap;
+    std::map<uint32_t, std::vector<VkDescriptorSetLayoutBinding>> m_GlobalDescriptorSetLayoutBindingsMap;
     std::vector<VkDescriptorSetLayout> m_GlobalDescriptorSetLayouts;
 
     void getReflection(ShaderData& shaderData, const void* const pVertexData, size_t vertexSize);
     void createDescriptorSetLayouts();
-
+    void mergePushConstants();
     VkShaderStageFlagBits convertReflectionShaderStage(SpvReflectShaderStageFlagBits stage);
     VkDescriptorType convertReflectionDescriptorType(SpvReflectDescriptorType type);
     VkFormat convertReflectionFormat(SpvReflectFormat format);

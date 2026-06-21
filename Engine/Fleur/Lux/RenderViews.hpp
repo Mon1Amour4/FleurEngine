@@ -30,7 +30,7 @@ struct FLPrimitiveDrawItem
 
 struct FLInstanceItem
 {
-    uint32_t instanceCount;
+    uint32_t drawCount;
     uint32_t nodeTransformStartIdx;
 
     uint32_t primitiveCount;
@@ -54,8 +54,8 @@ struct SFLModelRegisterInfo
     const FLPrimitiveDrawItem* primitives{};
     uint32_t primitiveCount{};
 
-    const FLInstanceItem* instanceBatches{};
-    uint32_t instanceBatchesCount{};
+    const FLInstanceItem* instances{};
+    uint32_t instanceCount{};
 };
 
 }  // namespace Fleur::Graphics

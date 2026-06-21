@@ -7,10 +7,11 @@
 
 struct SFLPushConstant
 {
-    glm::mat4 nodeTransform;
     float baseColorFactor[4]{1.0f};
-    uint32_t albedoIdx{0};
-    float alphaCutoff{0};
+    uint32_t nodeTransformsStartIdx{};
+    uint32_t modelTransformIdx{};
+    uint32_t albedoIdx{};
+    float alphaCutoff{};
 };
 
 class FVkCommandPool
@@ -66,7 +67,7 @@ public:
     }
 
     void Draw(uint32_t count, uint32_t vertexStart = 0);
-    void DrawIndexed(uint32_t indexCount, size_t indexOffset, size_t vertexOffset);
+    void DrawIndexed(uint32_t indexCount, size_t indexOffset, size_t vertexOffset, uint32_t instanceCout, uint32_t instanceStartIdx);
 
     void BeginRendering(VkImageView renderTarget, VkImageView depthRenderTarget, VkRect2D renderarea);
     void EndRendering();

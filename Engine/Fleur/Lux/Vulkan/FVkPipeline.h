@@ -74,10 +74,10 @@ public:
         {
         }
 
-        Builder& add(uint32_t idx, VkDescriptorType type, VkShaderStageFlags stageFlags, uint32_t count)
+        Builder& add(uint32_t bindingIdx, VkDescriptorType type, VkShaderStageFlags stageFlags, uint32_t count)
         {
             VkDescriptorSetLayoutBinding binding{};
-            binding.binding = idx;
+            binding.binding = bindingIdx;
             binding.descriptorType = type;
             binding.descriptorCount = count;
             binding.stageFlags = stageFlags;
@@ -97,7 +97,7 @@ public:
                                                                 VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT_EXT*/
                 ;
 
-            std::vector<VkDescriptorBindingFlagsEXT> bindingFlags(flags, m_Bindings.size());
+            std::vector<VkDescriptorBindingFlagsEXT> bindingFlags(m_Bindings.size(), flags);
             VkDescriptorSetLayoutBindingFlagsCreateInfoEXT binding_flags{};
             binding_flags.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO_EXT;
             binding_flags.bindingCount = m_Bindings.size();

@@ -135,39 +135,39 @@ void Fleur::AssetsManager::PollMessages()
                 Fleur::Graphics::Model* model = (Fleur::Graphics::Model*)message.pResource;
                 auto renderer = Fleur::ServiceLocator::instance().GetService<Lux::Renderer>();
 
-                uint32_t instanceBatchesCount = model->GetInstanceBatchesCount();
+                uint32_t instanceCount = model->GetMeshInstanceCount();
                 uint32_t modelPrimitiveCount = model->GetPrimitiveCount();
 
-                std::vector<Fleur::Graphics::FLPrimitiveDrawItem> items;
+                std::vector<Fleur::Graphics::FLPrimitiveDrawItem> dstPrimitives;
                 std::vector<Fleur::Graphics::FLInstanceItem> instanceItems;
 
-                items.reserve(modelPrimitiveCount);
-                instanceItems.reserve(instanceBatchesCount);
+                dstPrimitives.reserve(modelPrimitiveCount);
+                instanceItems.reserve(instanceCount);
 
-                const auto& instanceBatches = model->GetInstanceBatchesData();
-                for (size_t i = 0; i < instanceBatchesCount; i++)
+                const auto* meshes = model->GetMeshData();
+                const auto* srcInstances = model->GetMeshInstanceData();
+                for (size_t i = 0; i < instanceCount; i++)
                 {
-                    const auto& meshes = model->GetMeshData();
+                    const auto& srcInstance = srcInstances[i];
+                    const auto& mesh = meshes[srcInstance.meshIdx];
 
-                    const auto& instanceBatch = instanceBatches[i];
+                    auto& dstInstance = instanceItems.emplace_back();
 
-                    instanceItems[i].instanceCount = instanceBatch.instanceCount;
-                    instanceItems[i].nodeTransformStartIdx = instanceBatch.transformStartIdx;
+                    dstInstance.drawCount = srcInstance.drawCount;
+                    dstInstance.nodeTransformStartIdx = srcInstance.transformStartIdx;
 
-                    const auto& mesh = meshes[instanceBatch.meshIdx];
-
-                    const auto& primitives = mesh.GetPrimitives();
-                    instanceItems[i].primitiveCount = mesh.GetPrimitiveCount();
+                    const auto& srcPrimitives = mesh.GetPrimitives();
+                    dstInstance.primitiveCount = mesh.GetPrimitiveCount();
 
                     for (size_t j = 0; j < mesh.GetPrimitiveCount(); j++)
                     {
-                        const auto& primitive = primitives[j];
+                        const auto& srcPrimitive = srcPrimitives[j];
 
-                        auto& item = items.emplace_back();
-                        item.material = model->GetMaterialsData()[primitive.GetMaterialIdx()];
-                        item.indexCount = primitive.GetIdxCount();
-                        item.indexStart = primitive.GetIdxStart();
-                        item.vertexStart = primitive.GetVertexStart();
+                        auto& dstPrimitive = dstPrimitives.emplace_back();
+                        dstPrimitive.material = model->GetMaterialsData()[srcPrimitive.GetMaterialIdx()];
+                        dstPrimitive.indexCount = srcPrimitive.GetIdxCount();
+                        dstPrimitive.indexStart = srcPrimitive.GetIdxStart();
+                        dstPrimitive.vertexStart = srcPrimitive.GetVertexStart();
                     }
                 }
 
@@ -179,10 +179,13 @@ void Fleur::AssetsManager::PollMessages()
                 regInfo.indexCount = model->GetIdxCount();
                 regInfo.nodeTransforms = model->GetNodeTransforms();
                 regInfo.nodeTransformCount = model->GetNodeTransformsCount();
-                regInfo.primitives = items.data();
-                regInfo.primitiveCount = static_cast<uint32_t>(items.size());
-                regInfo.instanceBatches = instanceItems.data();
-                regInfo.instanceBatchesCount = instanceBatchesCount;
+                regInfo.primitives = dstPrimitives.data();
+                regInfo.primitiveCount = static_cast<uint32_t>(dstPrimitives.size());
+                regInfo.instances = instanceItems.data();
+                regInfo.instanceCount = instanceCount;
+
+                // Register() must copy all pointed data synchronously.
+                // items/instanceItems are local temporaries.
                 renderer->Register(regInfo);
 
                 m_ModelCache.RemoveFromAsyncOperations(model->GetName());
@@ -407,10 +410,9 @@ void Fleur::AssetsManager::LoadModelInternal(std::string_view path, ModelAsset* 
 
     Fleur::Graphics::CGLTFModelFabric fabric = Fleur::Graphics::CGLTFModelFabric(res->c_str(), data);
     // fabric.load
-    Fleur::Graphics::Model::SFLPostCreateInfo createInfo = fabric.ProcessData();
     // create images -> add to upload
     // fabric.release
-    modelPtr->PostCreate(createInfo);
+    modelPtr->PostCreate(fabric.ProcessData());
 
     cgltf_free(data);
 
@@ -516,8 +518,7 @@ void Fleur::AssetsManager::LoadModelAsyncInternal(std::string_view path, ModelAs
 
             Fleur::Graphics::CGLTFModelFabric fabric = Fleur::Graphics::CGLTFModelFabric(modelPtr->GetName(), data);
             // fabric.load
-            Fleur::Graphics::Model::SFLPostCreateInfo createInfo = fabric.ProcessData();
-            modelPtr->PostCreate(createInfo);
+            modelPtr->PostCreate(fabric.ProcessData());
             // load async images
             // fabric.release
 
