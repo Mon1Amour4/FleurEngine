@@ -4,7 +4,9 @@
 #include <vector>
 
 #include "AssetHandle.h"
+#include "DirectionalLight.h"
 #include "Lux/Lux.h"  // Lux::Renderer, Lux::CameraView, AssetID
+#include "OmniLight.h"
 
 namespace Fleur::Graphics
 {
@@ -37,6 +39,9 @@ public:
     Lux::CameraView GetCamera() const;
 
 private:
+    Fleur::Graphics::DirectionalLight* m_DirectionalLight{};
+    std::vector<Fleur::Graphics::OmniLight> m_OmniLights;
+
     std::vector<SceneInstance> m_Instances;
     Graphics::Camera* m_Camera{nullptr};
 };
