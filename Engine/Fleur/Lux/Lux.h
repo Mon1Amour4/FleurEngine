@@ -3,7 +3,8 @@
 #include <glm/glm.hpp>
 
 #include "Color.h"
-#include "IRenderer.hpp"                   // IRenderer + DTOs
+#include "IRenderer.hpp"  // IRenderer + DTOs
+#include "OmniLight.h"
 #include "Services/ServiceInterfaces.hpp"  // Service<>
 
 namespace Fleur::Graphics
@@ -16,7 +17,6 @@ namespace Lux
 using AssetID = Fleur::Graphics::AssetID;
 using Color = Fleur::Graphics::Color;
 using IRenderer = Fleur::Graphics::IRenderer;
-using SAABB = Fleur::Graphics::SAABB;
 
 // What the scene hands the renderer for a frame's view.
 struct CameraView
@@ -36,8 +36,10 @@ public:
     void Line(glm::vec3 a, glm::vec3 b, Fleur::Graphics::Color color, bool depthTest = true);
     void Point(glm::vec3 p, Fleur::Graphics::Color color, float size = 4.0f, bool depthTest = true);
 
+    void DrawAxes();
+
     // --- Composites (constructs from Line\Point) ---
-    void AABB(SAABB aabb, const glm::mat4& transform, Color color, bool depthTest = true);  // oriented
+    void BoundingBox(Fleur::Graphics::BoundingBox boundingBox, glm::mat4 transform, Color color, bool depthTest = true);  // oriented
     void Sphere(glm::vec3 center, float radius, Color color, int segments = 16);
     void Ray(glm::vec3 origin, glm::vec3 dir, float length, Color color);
     void Axes(const glm::mat4& transform, float size = 1.0f);  // RGB = XYZ ???
@@ -94,6 +96,10 @@ public:
     {
         return *m_Debug;
     }
+
+    // intensity[0;1]
+    void SetDirectionalLight(glm::vec3 direction, Fleur::Graphics::Color color, float intensity);
+    void UpdatePointLight(const Fleur::Graphics::OmniLight* pLight, uint32_t lightCount);
 
 protected:
     void OnInit();
