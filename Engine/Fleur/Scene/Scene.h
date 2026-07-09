@@ -1,9 +1,9 @@
 #pragma once
 
 #include <glm/glm.hpp>
-
 #include <vector>
 
+#include "AssetHandle.h"
 #include "Lux/Lux.h"  // Lux::Renderer, Lux::CameraView, AssetID
 
 namespace Fleur::Graphics
@@ -15,7 +15,7 @@ namespace Fleur
 {
 struct SceneInstance
 {
-    Graphics::AssetID model;
+    Fleur::AssetHandle model;
     glm::mat4 transform;
 };
 

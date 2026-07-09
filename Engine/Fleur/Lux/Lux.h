@@ -2,7 +2,8 @@
 
 #include <glm/glm.hpp>
 
-#include "IRenderer.hpp"  // IRenderer + DTOs
+#include "Color.h"
+#include "IRenderer.hpp"                   // IRenderer + DTOs
 #include "Services/ServiceInterfaces.hpp"  // Service<>
 
 namespace Fleur::Graphics
@@ -13,6 +14,9 @@ class Shader;
 namespace Lux
 {
 using AssetID = Fleur::Graphics::AssetID;
+using Color = Fleur::Graphics::Color;
+using IRenderer = Fleur::Graphics::IRenderer;
+using SAABB = Fleur::Graphics::SAABB;
 
 // What the scene hands the renderer for a frame's view.
 struct CameraView
@@ -22,45 +26,82 @@ struct CameraView
     glm::vec3 dir{0.0f};  // camera forward
 };
 
+class DebugDraw
+{
+public:
+    DebugDraw(IRenderer* renderer)
+        : m_Backend(renderer) {};
+
+    // --- Primitives ---
+    void Line(glm::vec3 a, glm::vec3 b, Fleur::Graphics::Color color, bool depthTest = true);
+    void Point(glm::vec3 p, Fleur::Graphics::Color color, float size = 4.0f, bool depthTest = true);
+
+    // --- Composites (constructs from Line\Point) ---
+    void AABB(SAABB aabb, const glm::mat4& transform, Color color, bool depthTest = true);  // oriented
+    void Sphere(glm::vec3 center, float radius, Color color, int segments = 16);
+    void Ray(glm::vec3 origin, glm::vec3 dir, float length, Color color);
+    void Axes(const glm::mat4& transform, float size = 1.0f);  // RGB = XYZ ???
+    void Frustum(const glm::mat4& invViewProj, Color color);
+
+private:
+    IRenderer* m_Backend{nullptr};
+};
 // Frontend renderer service. Owns the graphics backend (IRenderer), drives the frame.
-//   OnInit: create backend + passes + skybox.
+//   SetBackend: (re)creates the backend + passes + skybox (runtime-selected; OnInit is a no-op).
 //   Application: drives the frame loop (BeginFrame/Draw via Scene/EndFrame) + Register/Upload.
 class Renderer : public Fleur::Service<Renderer>
 {
 public:
     friend struct Fleur::Service<Renderer>;
 
-    Renderer() = default;
+    Renderer();
     ~Renderer();
 
     // Resource lifetime (retained). Forward on asset load, inverse on evict.
-    void Register(AssetID model, const Fleur::Graphics::SVertexData* vertices, uint32_t vertexCount, const uint32_t* indices, uint32_t indexCount,
-                  const Fleur::Graphics::FLDrawItem* primitives, uint32_t primitiveCount);
-    void Unregister(AssetID model);
+    void Register(Fleur::Graphics::AssetID model, const Fleur::Graphics::SVertexData* vertices, uint32_t vertexCount, const uint32_t* indices,
+                  uint32_t indexCount, const Fleur::Graphics::FLDrawItem* primitives, uint32_t primitiveCount);
+    void Unregister(Fleur::Graphics::AssetID model);
     void UploadTextures(Fleur::Graphics::SFLImageViewInfo* info);
-    void RemoveTexture(AssetID texture);
+    void RemoveTexture(Fleur::Graphics::AssetID texture);
 
     // Frame (immediate-mode).
     void BeginFrame(const CameraView& camera);
-    void Draw(AssetID model, const glm::mat4& transform);
+    void Draw(Fleur::Graphics::AssetID model, const glm::mat4& transform);
     void EndFrame();
 
     // Window / engine.
     void StartResize();
     void EndResize(Fleur::SRect& rect);
-    void SetSkybox(AssetID id);
-    void SetVSync(bool active) { m_Vsync = active; }
-    bool IsVSync() const { return m_Vsync; }
+    void SetSkybox(Fleur::Graphics::AssetID id);
+    void SetVSync(bool active)
+    {
+        m_Vsync = active;
+    }
+    bool IsVSync() const
+    {
+        return m_Vsync;
+    }
 
     // Runtime backend selection / live switching (all backends are compiled in).
     void SetBackend(Fleur::Graphics::EGraphicsAPI api);
-    Fleur::Graphics::EGraphicsAPI GetBackendApi() const { return m_Api; }
+    Fleur::Graphics::EGraphicsAPI GetBackendApi() const
+    {
+        return m_Api;
+    }
+
+    // Debug
+    DebugDraw& Debug()
+    {
+        return *m_Debug;
+    }
 
 protected:
     void OnInit();
     void OnShutdown();
 
 private:
+    DebugDraw* m_Debug{nullptr};
+
     Fleur::Graphics::SFLShaderInfo shaderInfo(Fleur::Graphics::Shader* shader);
     void initBackend();
 
