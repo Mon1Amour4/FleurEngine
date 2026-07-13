@@ -83,6 +83,7 @@ add_subdirectory(MemoryManager)
 add_subdirectory(CoreLib)
 add_subdirectory(Tessera)
 add_subdirectory(Engine)
+add_subdirectory(tools/RenderDocShaderViewer)
 add_subdirectory(Sandbox)
 
 if(ENABLE_FLEUR_TEST)
