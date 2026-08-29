@@ -18,6 +18,19 @@ FVkGBuffer::~FVkGBuffer()
 {
 }
 
+void FVkGBuffer::Resize(uint32_t width, uint32_t height)
+{
+    m_Width = width;
+    m_Height = height;
+
+    const VkExtent3D extent{width, height, 1};
+    for (FVkTexture* texture : {&position, &normal, &albedo, &depth})
+    {
+        texture->Recreate(extent);
+        texture->CreateImageView();
+    }
+}
+
 void FVkGBuffer::TransitionColorTargets(VkCommandBuffer cmd, VkImageLayout newLayout)
 {
     position.TransitionTo(cmd, newLayout);

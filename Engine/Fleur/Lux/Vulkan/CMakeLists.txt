@@ -31,7 +31,6 @@ SET(PROJECT_HEADERS
     FVkDrawList.h
     FVkDynamicRendering.h
     FVkGBuffer.h
-    FVkDepthTarget.h
     FVkOverlayPass.h
     ShadowMapOffsetTexture.h
     PointLightShadowMap.h
@@ -61,7 +60,6 @@ SET(PROJECT_SOURCES
     FVkDebugMessenger.cpp
     FVkDynamicRendering.cpp
     FVkGBuffer.cpp
-    FVkDepthTarget.cpp
     FVkOverlayPass.cpp
     ShadowMapOffsetTexture.cpp
     PointLightShadowMap.cpp

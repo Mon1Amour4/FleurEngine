@@ -53,6 +53,10 @@ public:
     // through layouts together. Each one tracks its own state; this just drives all three.
     void TransitionColorTargets(VkCommandBuffer cmd, VkImageLayout newLayout);
 
+    // Rebuilds every attachment at the new size. Every image view changes, so any
+    // descriptor set that samples the G-buffer has to be written again afterwards.
+    void Resize(uint32_t width, uint32_t height);
+
     const FVkTexture& GetDepthTexture() const
     {
         return depth;

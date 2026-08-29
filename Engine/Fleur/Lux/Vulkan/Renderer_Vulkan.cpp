@@ -328,14 +328,13 @@ vk::backend::impl::impl(bool enableValidation,
 
     for (Frame& frame : m_Frames)
     {
-        frame.m_DirectionalLightShadowMap.Create(m_Device.get(), m_ImmediateCommandPool.get(),
-                                                 VkExtent2D{kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT, true,
-                                                 m_CascadeCount);
+        createDepthAttachment(frame.m_DirectionalLightShadowMap, {kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT,
+                              true, m_CascadeCount);
     }
     m_ShadowMapSampler = createShadowMapSampler();
 
 
-    m_DepthRenderTarget.Create(m_Device.get(), m_ImmediateCommandPool.get(), swapchainExtent, m_MultisampledRenderTarget->GetSamplesCount());
+    createDepthAttachment(m_DepthRenderTarget, swapchainExtent, m_MultisampledRenderTarget->GetSamplesCount(), false, 1);
 
     m_VertexBuffer->Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 1024u * 1024ul * 512ul, sizeof(Fleur::Graphics::SVertexData));
@@ -349,16 +348,7 @@ vk::backend::impl::impl(bool enableValidation,
                               sizeof(SFLPointLight));
 
 
-    {
-        FVkSingleTimeCommandBuffer frameCmd = FVkSingleTimeCommandBuffer(m_Device->GetLogicalDevice(), m_ImmediateCommandPool->GetCommandPool());
-
-        frameCmd.TransitionImageLayout(m_MultisampledRenderTarget->GetTexture()->GetImage(), m_Swapchain->GetImageFormat(), VK_IMAGE_LAYOUT_UNDEFINED,
-                                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
-        // Recorded through a one-shot command buffer, so the texture is told separately.
-        m_MultisampledRenderTarget->GetTexture()->SetLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-
-        frameCmd.Submit(m_Device->GetGraphicsQueue());
-    }
+    TransitionTextureNow(uploadContext(), *m_MultisampledRenderTarget->GetTexture(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     m_OverlayPass = std::make_unique<FVkOverlayPass>();
     m_OverlayPass->Create(m_Device.get(), m_Swapchain.get(), m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_MultisampledRenderTarget->GetSamplesCount(),
@@ -1026,12 +1016,21 @@ void vk::backend::impl::endResize(Fleur::SRect& rect)
     m_WindowResizeIsInProgress = false;
     vkDeviceWaitIdle(m_Device->GetLogicalDevice());
     m_Swapchain->OnWindowResized(rect);
-    m_DepthRenderTarget.Recreate({rect.width, rect.height}, m_MultisampledRenderTarget->GetSamplesCount());
+    createDepthAttachment(m_DepthRenderTarget, {rect.width, rect.height}, m_MultisampledRenderTarget->GetSamplesCount(), false, 1);
     for (Frame& frame : m_Frames)
     {
-        frame.m_DirectionalLightShadowMap.Recreate({kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT, true,
-                                                   m_CascadeCount);
+        // Resolution is fixed; this rebuild is what applies a changed cascade count.
+        createDepthAttachment(frame.m_DirectionalLightShadowMap, {kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT,
+                              true, m_CascadeCount);
     }
+    m_MultisampledRenderTarget->Resize(rect.width, rect.height);
+    TransitionTextureNow(uploadContext(), *m_MultisampledRenderTarget->GetTexture(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+
+    // Rebuilding the G-buffer replaces every view the lighting pass samples, so its
+    // descriptor set has to be pointed at the new ones.
+    m_GBuffer->Resize(rect.width, rect.height);
+    updateGBufferLightingDescriptorSet();
+
     m_SwapchainImageLayouts.assign(m_Swapchain->GetSwapchainImageCount(), VK_IMAGE_LAYOUT_UNDEFINED);
     updateShadowMapDescriptorSets();
     updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_Frames.front().m_DirectionalLightShadowMap.GetImageView(),
@@ -1128,15 +1127,37 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layout};
         VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &allocInfo, &m_GBufferLightingDescriptorSet));
 
-        vk::abstraction::DescriptorWriter writer{};
-        writer.write_image(0, m_GBuffer->GetPositionTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                           VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        writer.write_image(1, m_GBuffer->GetNormalTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                           VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        writer.write_image(2, m_GBuffer->GetAlbedoTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                           VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        writer.update_set(m_Device->GetLogicalDevice(), m_GBufferLightingDescriptorSet);
+        updateGBufferLightingDescriptorSet();
     }
+}
+
+void vk::backend::impl::createDepthAttachment(FVkTexture& texture, VkExtent2D extent, VkSampleCountFlagBits samples, bool sampled, uint32_t layerCount)
+{
+    const VkFormat format = FindDepthFormat(m_Device->GetPhysicalDevice());
+    const FVkTextureDesc desc = FVkTextureDesc::DepthTarget(extent, format, samples, sampled, layerCount);
+
+    const FVkTextureContext textureContext{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()};
+    texture.Create(textureContext, desc);
+    texture.CreateImageView();
+
+    TransitionTextureNow(uploadContext(), texture, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+}
+
+// Points the lighting pass at the current G-buffer views. Must run again whenever the
+// G-buffer is rebuilt, because every view it samples is replaced by that.
+void vk::backend::impl::updateGBufferLightingDescriptorSet()
+{
+    if (m_GBufferLightingDescriptorSet == VK_NULL_HANDLE)
+        return;
+
+    vk::abstraction::DescriptorWriter writer{};
+    writer.write_image(0, m_GBuffer->GetPositionTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    writer.write_image(1, m_GBuffer->GetNormalTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    writer.write_image(2, m_GBuffer->GetAlbedoTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    writer.update_set(m_Device->GetLogicalDevice(), m_GBufferLightingDescriptorSet);
 }
 
 void vk::backend::impl::createShadowPass(EFLShadowPassKind kind, SFLShaderStages shaderStages)
@@ -1220,7 +1241,8 @@ void vk::backend::impl::BeginShadowRendering()
 
     directionalLightShadowMap.TransitionTo(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 
-    const VkExtent2D shadowExtent = directionalLightShadowMap.GetExtent();
+    const VkExtent3D& shadowVolume = directionalLightShadowMap.GetDesc().extent;
+    const VkExtent2D shadowExtent{shadowVolume.width, shadowVolume.height};
     VkRect2D renderArea{
         .offset = {0, 0},
         .extent = shadowExtent,

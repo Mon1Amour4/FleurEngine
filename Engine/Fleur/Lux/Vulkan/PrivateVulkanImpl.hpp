@@ -29,7 +29,6 @@
 #include "FVkDrawList.h"
 #include "FVkDynamicRendering.h"
 #include "FVkGBuffer.h"
-#include "FVkDepthTarget.h"
 #include "FVkDevice.h"
 #include "FVkFloor.h"
 #include "FVkMultisampler.h"
@@ -177,7 +176,7 @@ struct backend::impl
         VkFence m_InFlightFences{VK_NULL_HANDLE};
         VkSemaphore m_ImagesAvailable{VK_NULL_HANDLE};
 
-        FVkDepthTarget m_DirectionalLightShadowMap;
+        FVkTexture m_DirectionalLightShadowMap;
 
         // Persistent frame descriptors: scene UBO/SSBO and shadow maps.
         vk::abstraction::DescriptorAllocator frameDescriptors;
@@ -252,7 +251,7 @@ struct backend::impl
     void createTexture(Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
                        uint32_t layerCount);
 
-    FVkDepthTarget m_DepthRenderTarget;
+    FVkTexture m_DepthRenderTarget;
     VkSampler m_ShadowMapSampler{VK_NULL_HANDLE};
     void updateShadowMapDescriptorSets();
     ShadowMapOffsetTexture m_ShadowMapOffsetTexture;
@@ -357,6 +356,12 @@ struct backend::impl
     std::unordered_map<std::string, vk::FVkShader> m_ShaderMap;
 
     void createPass(EFLPassKind kind, SFLShaderStages shaderStages);
+    void updateGBufferLightingDescriptorSet();
+
+    // Builds a depth attachment from scratch: picks a supported depth format, creates the
+    // image and its view, and leaves it in DEPTH_STENCIL_ATTACHMENT_OPTIMAL ready to be
+    // rendered into. Also used to rebuild one, since Create destroys what was there.
+    void createDepthAttachment(FVkTexture& texture, VkExtent2D extent, VkSampleCountFlagBits samples, bool sampled, uint32_t layerCount);
     void createShadowPass(EFLShadowPassKind kind, SFLShaderStages shaderStages);
 
 

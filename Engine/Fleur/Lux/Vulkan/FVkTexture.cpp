@@ -7,20 +7,6 @@
 #include "FVkCommand.h"
 #include "VkHelper.h"
 
-FVkTexture::FVkTexture()
-    : m_Device(nullptr)
-    , m_MemoryTracker(nullptr)
-    , m_Format(VK_FORMAT_MAX_ENUM)
-    , m_ImageType(VK_IMAGE_TYPE_MAX_ENUM)
-    , m_Aspect(VK_IMAGE_ASPECT_FLAG_BITS_MAX_ENUM)
-    , m_Image(nullptr)
-    , m_ImageView(nullptr)
-    , m_Memory(nullptr)
-    , m_Mipmaps(0)
-    , m_Layers(0)
-{
-}
-
 FVkTexture::~FVkTexture()
 {
     Destroy();
@@ -44,25 +30,19 @@ FVkTexture& FVkTexture::operator=(FVkTexture&& other) noexcept
 
 void FVkTexture::Destroy()
 {
-    if (m_Device)
+    if (m_Context.device != VK_NULL_HANDLE)
     {
-        vkDestroyImageView(m_Device, m_ImageView, nullptr);
-        vkDestroyImage(m_Device, m_Image, nullptr);
-        assert(m_MemoryTracker != nullptr);
-        m_MemoryTracker->Free(m_Memory);
+        vkDestroyImageView(m_Context.device, m_ImageView, nullptr);
+        vkDestroyImage(m_Context.device, m_Image, nullptr);
+        assert(m_Context.memoryTracker != nullptr);
+        m_Context.memoryTracker->Free(m_Memory);
     }
 
-    m_Device = nullptr;
-    m_MemoryTracker = nullptr;
-    m_Format = VK_FORMAT_MAX_ENUM;
-    m_ImageType = VK_IMAGE_TYPE_MAX_ENUM;
-    m_Aspect = VK_IMAGE_ASPECT_FLAG_BITS_MAX_ENUM;
+    m_Context = {};
+    m_Desc = {};
     m_Image = VK_NULL_HANDLE;
     m_ImageView = VK_NULL_HANDLE;
     m_Memory = VK_NULL_HANDLE;
-    m_Mipmaps = 0;
-    m_Layers = 0;
-    m_ImageFlags = 0;
     m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
@@ -70,7 +50,7 @@ void FVkTexture::TransitionTo(VkCommandBuffer cmd, VkImageLayout newLayout)
 {
     assert(m_Image != VK_NULL_HANDLE);
 
-    transitionImageLayout(cmd, m_Image, m_Format, m_Layout, newLayout, m_Aspect, m_Mipmaps, m_Layers);
+    transitionImageLayout(cmd, m_Image, m_Desc.format, m_Layout, newLayout, m_Desc.aspect, m_Desc.mipLevels, m_Desc.layerCount);
     m_Layout = newLayout;
 }
 
@@ -154,14 +134,8 @@ VkImage FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDes
 
     Destroy();
 
-    m_Device = context.device;
-    m_MemoryTracker = context.memoryTracker;
-    m_Format = desc.format;
-    m_ImageType = desc.imageType;
-    m_Aspect = desc.aspect;
-    m_Mipmaps = desc.mipLevels;
-    m_ImageFlags = desc.flags;
-    m_Layers = desc.layerCount;
+    m_Context = context;
+    m_Desc = desc;
     m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkImageCreateInfo createInfo{
@@ -179,25 +153,25 @@ VkImage FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDes
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
 
-    VK_CHECK(vkCreateImage(m_Device, &createInfo, nullptr, &m_Image));
+    VK_CHECK(vkCreateImage(m_Context.device, &createInfo, nullptr, &m_Image));
 
     VkMemoryRequirements memRequirements;
-    vkGetImageMemoryRequirements(m_Device, m_Image, &memRequirements);
+    vkGetImageMemoryRequirements(m_Context.device, m_Image, &memRequirements);
 
-    m_Memory = m_MemoryTracker->Allocate(memRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, desc.category);
+    m_Memory = m_Context.memoryTracker->Allocate(memRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, desc.category);
     if (m_Memory == VK_NULL_HANDLE)
     {
-        vkDestroyImage(m_Device, m_Image, nullptr);
+        vkDestroyImage(m_Context.device, m_Image, nullptr);
         m_Image = VK_NULL_HANDLE;
         return VK_NULL_HANDLE;
     }
 
-    const VkResult bindResult = vkBindImageMemory(m_Device, m_Image, m_Memory, 0);
+    const VkResult bindResult = vkBindImageMemory(m_Context.device, m_Image, m_Memory, 0);
     if (bindResult != VK_SUCCESS)
     {
-        m_MemoryTracker->Free(m_Memory);
+        m_Context.memoryTracker->Free(m_Memory);
         m_Memory = VK_NULL_HANDLE;
-        vkDestroyImage(m_Device, m_Image, nullptr);
+        vkDestroyImage(m_Context.device, m_Image, nullptr);
         m_Image = VK_NULL_HANDLE;
         VK_CHECK(bindResult);
     }
@@ -205,12 +179,27 @@ VkImage FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDes
     return m_Image;
 }
 
+VkImage FVkTexture::Recreate(VkExtent3D extent)
+{
+    // Create destroys first, which clears both of these, so take copies before it runs.
+    const FVkTextureContext context = m_Context;
+    FVkTextureDesc desc = m_Desc;
+    desc.extent = extent;
+
+    return Create(context, desc);
+}
+
 VkImageView FVkTexture::CreateImageView()
 {
-    const VkImageViewType viewType = (m_ImageFlags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)
-                                         ? VK_IMAGE_VIEW_TYPE_CUBE
-                                         : (m_ImageType == VK_IMAGE_TYPE_3D ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D);
-    return CreateImageView(viewType, m_Layers);
+    VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_2D;
+    if (m_Desc.flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)
+        viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+    else if (m_Desc.imageType == VK_IMAGE_TYPE_3D)
+        viewType = VK_IMAGE_VIEW_TYPE_3D;
+    else if (m_Desc.layerCount > 1)
+        viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+
+    return CreateImageView(viewType, m_Desc.layerCount);
 }
 
 VkImageView FVkTexture::CreateImageView(VkImageViewType viewType, uint32_t layerCount)
@@ -218,7 +207,7 @@ VkImageView FVkTexture::CreateImageView(VkImageViewType viewType, uint32_t layer
     // Replacing the view rather than leaking the previous one.
     if (m_ImageView != VK_NULL_HANDLE)
     {
-        vkDestroyImageView(m_Device, m_ImageView, nullptr);
+        vkDestroyImageView(m_Context.device, m_ImageView, nullptr);
         m_ImageView = VK_NULL_HANDLE;
     }
 
@@ -226,45 +215,49 @@ VkImageView FVkTexture::CreateImageView(VkImageViewType viewType, uint32_t layer
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = m_Image;
     viewInfo.viewType = viewType;
-    viewInfo.format = m_Format;
-    viewInfo.subresourceRange.aspectMask = m_Aspect;
+    viewInfo.format = m_Desc.format;
+    viewInfo.subresourceRange.aspectMask = m_Desc.aspect;
     viewInfo.subresourceRange.baseMipLevel = 0;
-    viewInfo.subresourceRange.levelCount = m_Mipmaps;
+    viewInfo.subresourceRange.levelCount = m_Desc.mipLevels;
     viewInfo.subresourceRange.baseArrayLayer = 0;
     viewInfo.subresourceRange.layerCount = layerCount;
 
-    VK_CHECK(vkCreateImageView(m_Device, &viewInfo, nullptr, &m_ImageView));
+    VK_CHECK(vkCreateImageView(m_Context.device, &viewInfo, nullptr, &m_ImageView));
 
     return m_ImageView;
 }
 
 void FVkTexture::moveFrom(FVkTexture&& other) noexcept
 {
-    m_Device = other.m_Device;
-    m_MemoryTracker = other.m_MemoryTracker;
-    m_Format = other.m_Format;
-    m_ImageType = other.m_ImageType;
-    m_Aspect = other.m_Aspect;
-    m_Layers = other.m_Layers;
+    m_Context = other.m_Context;
+    m_Desc = other.m_Desc;
     m_Image = other.m_Image;
     m_ImageView = other.m_ImageView;
     m_Memory = other.m_Memory;
-    m_Mipmaps = other.m_Mipmaps;
-    m_ImageFlags = other.m_ImageFlags;
     m_Layout = other.m_Layout;
 
-    other.m_Device = nullptr;
-    other.m_MemoryTracker = nullptr;
-    other.m_Format = VK_FORMAT_MAX_ENUM;
-    other.m_ImageType = VK_IMAGE_TYPE_MAX_ENUM;
-    other.m_Aspect = VK_IMAGE_ASPECT_FLAG_BITS_MAX_ENUM;
-    other.m_Layers = 0;
+    other.m_Context = {};
+    other.m_Desc = {};
     other.m_Image = VK_NULL_HANDLE;
     other.m_ImageView = VK_NULL_HANDLE;
     other.m_Memory = VK_NULL_HANDLE;
-    other.m_Mipmaps = 0;
-    other.m_ImageFlags = 0;
     other.m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void TransitionTextureNow(const FVkUploadContext& context, FVkTexture& texture, VkImageLayout layout)
+{
+    assert(texture.GetImage() != VK_NULL_HANDLE);
+    assert(context.commandPool != VK_NULL_HANDLE);
+    assert(context.queue != VK_NULL_HANDLE);
+
+    const FVkTextureDesc& desc = texture.GetDesc();
+    {
+        FVkSingleTimeCommandBuffer cmd(context.resources.device, context.commandPool);
+        cmd.TransitionImageLayout(texture.GetImage(), desc.format, texture.GetLayout(), layout, desc.aspect, desc.mipLevels, desc.layerCount);
+        cmd.Submit(context.queue);
+    }
+
+    texture.SetLayout(layout);
 }
 
 bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize)

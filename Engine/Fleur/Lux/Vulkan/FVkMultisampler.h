@@ -13,6 +13,10 @@ public:
     void Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, VkSampleCountFlagBits desiredSampleCount,
               uint32_t width, uint32_t height, VkFormat format);
 
+    // Rebuilds the target at the new size, keeping the sample count. The image comes back
+    // in UNDEFINED, so the caller transitions it exactly as it did after Init.
+    void Resize(uint32_t width, uint32_t height);
+
     inline VkSampleCountFlagBits GetSamplesCount()
     {
         return m_MSAASamples;

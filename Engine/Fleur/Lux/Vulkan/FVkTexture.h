@@ -68,10 +68,14 @@ struct FVkUploadContext
 // Returns false if the image allocation failed; leaves the image in SHADER_READ_ONLY_OPTIMAL.
 bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize);
 
+// Moves an already-created image into `layout` through a one-shot submit. For the moment
+// right after Create, when there is no frame command buffer to record the barrier into.
+void TransitionTextureNow(const FVkUploadContext& context, FVkTexture& texture, VkImageLayout layout);
+
 class FVkTexture
 {
 public:
-    FVkTexture();
+    FVkTexture() = default;
     ~FVkTexture();
 
     FVkTexture(const FVkTexture&) = delete;
@@ -83,8 +87,19 @@ public:
     // the allocation failed. Does not create a view — call CreateImageView after.
     VkImage Create(const FVkTextureContext& context, const FVkTextureDesc& desc);
 
+    // Rebuilds the image at a new extent, carrying over everything else from the desc it
+    // was created with. Like Create it leaves no view behind and resets the tracked layout
+    // to UNDEFINED, so the caller recreates the view exactly as it did the first time.
+    // Only valid on a texture that was created and not explicitly destroyed.
+    VkImage Recreate(VkExtent3D extent);
+
+    inline const FVkTextureDesc& GetDesc() const
+    {
+        return m_Desc;
+    }
+
     // View type is derived from the desc: cube when cube-compatible, 3D for a volume,
-    // plain 2D otherwise.
+    // 2D array when it has more than one layer, plain 2D otherwise.
     VkImageView CreateImageView();
     VkImageView CreateImageView(VkImageViewType viewType, uint32_t layerCount);
 
@@ -119,24 +134,19 @@ public:
     }
     inline VkFormat GetFormat() const
     {
-        return m_Format;
+        return m_Desc.format;
     }
 
 private:
-    VkDevice m_Device;
-    FVkMemoryTracker* m_MemoryTracker;
-    VkFormat m_Format;
-    VkImageType m_ImageType;
-    VkImageAspectFlags m_Aspect;
-    uint32_t m_Layers;
+    // What the image was built from. Kept whole so Recreate does not have to be told
+    // again, and so barriers and views derive their aspect, mip and layer counts from the
+    // same place the image did.
+    FVkTextureContext m_Context{};
+    FVkTextureDesc m_Desc{};
 
-    VkImage m_Image;
-    VkImageView m_ImageView;
-    VkDeviceMemory m_Memory;
-
-    uint32_t m_Mipmaps;
-
-    VkImageCreateFlags m_ImageFlags{0};
+    VkImage m_Image{VK_NULL_HANDLE};
+    VkImageView m_ImageView{VK_NULL_HANDLE};
+    VkDeviceMemory m_Memory{VK_NULL_HANDLE};
     VkImageLayout m_Layout{VK_IMAGE_LAYOUT_UNDEFINED};
 
     void moveFrom(FVkTexture&& other) noexcept;

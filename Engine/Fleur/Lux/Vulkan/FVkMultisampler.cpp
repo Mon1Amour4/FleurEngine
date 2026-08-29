@@ -26,6 +26,12 @@ void FVkMultisampler::Init(VkDevice device, VkPhysicalDevice physicalDevice, FVk
     m_Texture.CreateImageView();
 }
 
+void FVkMultisampler::Resize(uint32_t width, uint32_t height)
+{
+    m_Texture.Recreate(VkExtent3D{width, height, 1});
+    m_Texture.CreateImageView();
+}
+
 VkSampleCountFlagBits FVkMultisampler::getMaxUsableSampleCount(bool depth)
 {
     VkPhysicalDeviceProperties physicalDeviceProperties;
