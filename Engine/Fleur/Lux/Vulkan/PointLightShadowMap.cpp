@@ -50,16 +50,11 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
 
         const FVkTextureContext textureContext{m_Device, m_PhysicalDevice, &memoryTracker};
         m_PointLightShadowMaps[index].Create(textureContext, desc);
-        m_PointLightShadowMaps[index].CreateImageView(VK_IMAGE_VIEW_TYPE_CUBE, kCubeLayers);
 
-        VkImageViewCreateInfo arrayViewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        arrayViewInfo.image = m_PointLightShadowMaps[index].GetImage();
-        arrayViewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-        arrayViewInfo.format = m_DepthFormat;
-        arrayViewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-        arrayViewInfo.subresourceRange.levelCount = 1;
-        arrayViewInfo.subresourceRange.layerCount = kCubeLayers;
-        VK_CHECK(vkCreateImageView(m_Device, &arrayViewInfo, nullptr, &m_ArrayImageViews[index]));
+        // Two lenses onto the same depth cube: the default one samples it as a cube in the
+        // lighting shader, the array one is what the shadow pass renders into layer by layer.
+        m_PointLightShadowMaps[index].CreateImageView();
+        m_ArrayImageViews[index] = m_PointLightShadowMaps[index].CreateView(VK_IMAGE_VIEW_TYPE_2D_ARRAY, kCubeLayers);
     }
 
     m_MatricesBuffer.Init(m_Device, m_PhysicalDevice, memoryTracker, FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
@@ -200,11 +195,7 @@ void PointLightShadowMap::Destroy()
 
     m_Pipeline = nullptr;
 
-    for (VkImageView view : m_ArrayImageViews)
-    {
-        if (view != VK_NULL_HANDLE)
-            vkDestroyImageView(m_Device, view, nullptr);
-    }
+    // The array views belong to the textures, so destroying those takes them with it.
     for (FVkTexture& texture : m_PointLightShadowMaps) texture.Destroy();
 
     m_MatricesBuffer.Destroy();

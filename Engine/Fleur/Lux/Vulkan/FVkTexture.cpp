@@ -32,12 +32,14 @@ void FVkTexture::Destroy()
 {
     if (m_Context.device != VK_NULL_HANDLE)
     {
+        for (VkImageView view : m_ExtraViews) vkDestroyImageView(m_Context.device, view, nullptr);
         vkDestroyImageView(m_Context.device, m_ImageView, nullptr);
         vkDestroyImage(m_Context.device, m_Image, nullptr);
         assert(m_Context.memoryTracker != nullptr);
         m_Context.memoryTracker->Free(m_Memory);
     }
 
+    m_ExtraViews.clear();
     m_Context = {};
     m_Desc = {};
     m_Image = VK_NULL_HANDLE;
@@ -199,17 +201,25 @@ VkImageView FVkTexture::CreateImageView()
     else if (m_Desc.layerCount > 1)
         viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 
-    return CreateImageView(viewType, m_Desc.layerCount);
-}
-
-VkImageView FVkTexture::CreateImageView(VkImageViewType viewType, uint32_t layerCount)
-{
-    // Replacing the view rather than leaking the previous one.
+    // Replacing the primary view rather than leaking the previous one.
     if (m_ImageView != VK_NULL_HANDLE)
     {
         vkDestroyImageView(m_Context.device, m_ImageView, nullptr);
         m_ImageView = VK_NULL_HANDLE;
     }
+
+    m_ImageView = makeView(viewType, m_Desc.layerCount);
+    return m_ImageView;
+}
+
+VkImageView FVkTexture::CreateView(VkImageViewType viewType, uint32_t layerCount)
+{
+    return m_ExtraViews.emplace_back(makeView(viewType, layerCount));
+}
+
+VkImageView FVkTexture::makeView(VkImageViewType viewType, uint32_t layerCount) const
+{
+    assert(m_Image != VK_NULL_HANDLE);
 
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -222,9 +232,10 @@ VkImageView FVkTexture::CreateImageView(VkImageViewType viewType, uint32_t layer
     viewInfo.subresourceRange.baseArrayLayer = 0;
     viewInfo.subresourceRange.layerCount = layerCount;
 
-    VK_CHECK(vkCreateImageView(m_Context.device, &viewInfo, nullptr, &m_ImageView));
+    VkImageView view = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateImageView(m_Context.device, &viewInfo, nullptr, &view));
 
-    return m_ImageView;
+    return view;
 }
 
 void FVkTexture::moveFrom(FVkTexture&& other) noexcept
@@ -233,9 +244,11 @@ void FVkTexture::moveFrom(FVkTexture&& other) noexcept
     m_Desc = other.m_Desc;
     m_Image = other.m_Image;
     m_ImageView = other.m_ImageView;
+    m_ExtraViews = std::move(other.m_ExtraViews);
     m_Memory = other.m_Memory;
     m_Layout = other.m_Layout;
 
+    other.m_ExtraViews.clear();
     other.m_Context = {};
     other.m_Desc = {};
     other.m_Image = VK_NULL_HANDLE;

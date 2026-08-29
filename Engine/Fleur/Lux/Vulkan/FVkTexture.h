@@ -2,6 +2,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include <vector>
+
 #include "FVkMemoryTracker.h"
 
 // Device handles a texture needs in order to allocate. Non-owning: the caller keeps
@@ -98,10 +100,15 @@ public:
         return m_Desc;
     }
 
-    // View type is derived from the desc: cube when cube-compatible, 3D for a volume,
-    // 2D array when it has more than one layer, plain 2D otherwise.
+    // A view is a lens onto the image, not a property of it. This is the default lens,
+    // derived from the desc: cube when cube-compatible, 3D for a volume, 2D array when it
+    // has more than one layer, plain 2D otherwise. GetImageView returns this one.
     VkImageView CreateImageView();
-    VkImageView CreateImageView(VkImageViewType viewType, uint32_t layerCount);
+
+    // Another lens onto the same image, for a use the default one cannot serve — reading
+    // a cube as a 2D array to render into it layer by layer, say. Owned here and destroyed
+    // with the image, so a view can never outlive what it looks at.
+    VkImageView CreateView(VkImageViewType viewType, uint32_t layerCount);
 
     void Destroy();
 
@@ -146,8 +153,10 @@ private:
 
     VkImage m_Image{VK_NULL_HANDLE};
     VkImageView m_ImageView{VK_NULL_HANDLE};
+    std::vector<VkImageView> m_ExtraViews;
     VkDeviceMemory m_Memory{VK_NULL_HANDLE};
     VkImageLayout m_Layout{VK_IMAGE_LAYOUT_UNDEFINED};
 
+    VkImageView makeView(VkImageViewType viewType, uint32_t layerCount) const;
     void moveFrom(FVkTexture&& other) noexcept;
 };
