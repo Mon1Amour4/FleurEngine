@@ -79,7 +79,6 @@ private:
     };
 
     void createDescriptorSet();
-    void transitionImageLayout(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout);
 
     uint32_t m_TextureCount{0};
     VkDevice m_Device{VK_NULL_HANDLE};

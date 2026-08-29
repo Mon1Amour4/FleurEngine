@@ -8,9 +8,8 @@
 #include "FVkTexture.h"
 
 // The deferred pass writes position/normal/albedo here and the lighting pass samples them
-// back. All three colour targets are transitioned together, which is why a single layout
-// field covers them; the depth target is created but the pass currently uses the renderer's
-// own depth attachment instead.
+// back. The depth target is created but the pass currently uses the renderer's own depth
+// attachment instead.
 class FVkGBuffer
 {
 public:
@@ -50,14 +49,10 @@ public:
     {
         return albedo;
     }
-    VkImageLayout GetColorLayout() const
-    {
-        return m_ColorLayout;
-    }
-    void SetColorLayout(VkImageLayout layout)
-    {
-        m_ColorLayout = layout;
-    }
+    // The three colour targets are always written and sampled as a set, so they move
+    // through layouts together. Each one tracks its own state; this just drives all three.
+    void TransitionColorTargets(VkCommandBuffer cmd, VkImageLayout newLayout);
+
     const FVkTexture& GetDepthTexture() const
     {
         return depth;
@@ -75,7 +70,6 @@ private:
     FVkTexture normal;
     FVkTexture albedo;  // Color + Specular
     FVkTexture depth;
-    VkImageLayout m_ColorLayout{VK_IMAGE_LAYOUT_UNDEFINED};
 
     void createTexture(FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect);
 };

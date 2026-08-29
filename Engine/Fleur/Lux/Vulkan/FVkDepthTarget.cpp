@@ -38,6 +38,9 @@ void FVkDepthTarget::Create(const FVkDevice* device, FVkCommandPool* immediateCo
         frameCmd.Submit(m_DeviceContext->GetGraphicsQueue());
     }
 
+    // The transition above went through a one-shot command buffer the texture never saw.
+    m_Texture->SetLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+
     m_Initialized = true;
 }
 
@@ -67,4 +70,15 @@ VkImageView FVkDepthTarget::GetImageView() const
 VkImage FVkDepthTarget::GetImage() const
 {
     return m_Texture ? m_Texture->GetImage() : VK_NULL_HANDLE;
+}
+
+VkImageLayout FVkDepthTarget::GetLayout() const
+{
+    return m_Texture ? m_Texture->GetLayout() : VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void FVkDepthTarget::TransitionTo(VkCommandBuffer cmd, VkImageLayout newLayout)
+{
+    assert(m_Texture);
+    m_Texture->TransitionTo(cmd, newLayout);
 }

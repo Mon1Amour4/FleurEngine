@@ -18,6 +18,13 @@ FVkGBuffer::~FVkGBuffer()
 {
 }
 
+void FVkGBuffer::TransitionColorTargets(VkCommandBuffer cmd, VkImageLayout newLayout)
+{
+    position.TransitionTo(cmd, newLayout);
+    normal.TransitionTo(cmd, newLayout);
+    albedo.TransitionTo(cmd, newLayout);
+}
+
 void FVkGBuffer::createTexture(FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect)
 {
     const bool isDepth = (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;

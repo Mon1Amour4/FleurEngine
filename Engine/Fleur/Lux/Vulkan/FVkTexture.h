@@ -90,6 +90,25 @@ public:
 
     void Destroy();
 
+    // Layout the image is in as far as the recorded command stream is concerned. Create
+    // leaves it UNDEFINED, matching the initialLayout it asks for.
+    inline VkImageLayout GetLayout() const
+    {
+        return m_Layout;
+    }
+
+    // Records a barrier from the tracked layout to `newLayout` and updates the tracking.
+    // Transitioning to the layout the image is already in is a no-op — transitionImageLayout
+    // drops those — so this is not a way to ask for a bare memory dependency.
+    void TransitionTo(VkCommandBuffer cmd, VkImageLayout newLayout);
+
+    // For transitions this object did not record — a one-shot upload, or a pass that
+    // moved the image through some other path.
+    inline void SetLayout(VkImageLayout layout)
+    {
+        m_Layout = layout;
+    }
+
     inline VkImageView GetImageView() const
     {
         return m_ImageView;
@@ -118,6 +137,7 @@ private:
     uint32_t m_Mipmaps;
 
     VkImageCreateFlags m_ImageFlags{0};
+    VkImageLayout m_Layout{VK_IMAGE_LAYOUT_UNDEFINED};
 
     void moveFrom(FVkTexture&& other) noexcept;
 };

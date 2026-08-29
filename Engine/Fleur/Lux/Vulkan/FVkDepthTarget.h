@@ -31,6 +31,11 @@ public:
 
     VkImageView GetImageView() const;
     VkImage GetImage() const;
+
+    // Layout tracking lives on the texture; Create leaves the target in
+    // DEPTH_STENCIL_ATTACHMENT_OPTIMAL, so callers never have to seed it.
+    VkImageLayout GetLayout() const;
+    void TransitionTo(VkCommandBuffer cmd, VkImageLayout newLayout);
     VkExtent2D GetExtent() const
     {
         return m_Extent;

@@ -63,6 +63,15 @@ void FVkTexture::Destroy()
     m_Mipmaps = 0;
     m_Layers = 0;
     m_ImageFlags = 0;
+    m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+void FVkTexture::TransitionTo(VkCommandBuffer cmd, VkImageLayout newLayout)
+{
+    assert(m_Image != VK_NULL_HANDLE);
+
+    transitionImageLayout(cmd, m_Image, m_Format, m_Layout, newLayout, m_Aspect, m_Mipmaps, m_Layers);
+    m_Layout = newLayout;
 }
 
 FVkTextureDesc FVkTextureDesc::Sampled(VkExtent2D extent, VkFormat format, uint32_t mipLevels, uint32_t layerCount)
@@ -153,6 +162,7 @@ VkImage FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDes
     m_Mipmaps = desc.mipLevels;
     m_ImageFlags = desc.flags;
     m_Layers = desc.layerCount;
+    m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
     VkImageCreateInfo createInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -241,6 +251,7 @@ void FVkTexture::moveFrom(FVkTexture&& other) noexcept
     m_Memory = other.m_Memory;
     m_Mipmaps = other.m_Mipmaps;
     m_ImageFlags = other.m_ImageFlags;
+    m_Layout = other.m_Layout;
 
     other.m_Device = nullptr;
     other.m_MemoryTracker = nullptr;
@@ -253,6 +264,7 @@ void FVkTexture::moveFrom(FVkTexture&& other) noexcept
     other.m_Memory = VK_NULL_HANDLE;
     other.m_Mipmaps = 0;
     other.m_ImageFlags = 0;
+    other.m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
 bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize)
@@ -296,6 +308,10 @@ bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const F
 
         cmd.Submit(context.queue);
     }
+
+    // Both branches above end in SHADER_READ_ONLY_OPTIMAL, but they got there through a
+    // one-shot command buffer the texture never saw, so tell it where it ended up.
+    texture.SetLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     texture.CreateImageView();
     return true;

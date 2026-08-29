@@ -331,7 +331,6 @@ vk::backend::impl::impl(bool enableValidation,
         frame.m_DirectionalLightShadowMap.Create(m_Device.get(), m_ImmediateCommandPool.get(),
                                                  VkExtent2D{kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT, true,
                                                  m_CascadeCount);
-        frame.m_DirectionalLightShadowMapLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     }
     m_ShadowMapSampler = createShadowMapSampler();
 
@@ -355,6 +354,8 @@ vk::backend::impl::impl(bool enableValidation,
 
         frameCmd.TransitionImageLayout(m_MultisampledRenderTarget->GetTexture()->GetImage(), m_Swapchain->GetImageFormat(), VK_IMAGE_LAYOUT_UNDEFINED,
                                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
+        // Recorded through a one-shot command buffer, so the texture is told separately.
+        m_MultisampledRenderTarget->GetTexture()->SetLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
         frameCmd.Submit(m_Device->GetGraphicsQueue());
     }
@@ -1030,7 +1031,6 @@ void vk::backend::impl::endResize(Fleur::SRect& rect)
     {
         frame.m_DirectionalLightShadowMap.Recreate({kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT, true,
                                                    m_CascadeCount);
-        frame.m_DirectionalLightShadowMapLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     }
     m_SwapchainImageLayouts.assign(m_Swapchain->GetSwapchainImageCount(), VK_IMAGE_LAYOUT_UNDEFINED);
     updateShadowMapDescriptorSets();
@@ -1218,10 +1218,7 @@ void vk::backend::impl::BeginShadowRendering()
     auto& cmd = frame.m_CommandBuffers;
     auto& directionalLightShadowMap = frame.m_DirectionalLightShadowMap;
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), directionalLightShadowMap.GetImage(), FindDepthFormat(m_Device->GetPhysicalDevice()),
-                          frame.m_DirectionalLightShadowMapLayout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, 1,
-                          m_CascadeCount);
-    frame.m_DirectionalLightShadowMapLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    directionalLightShadowMap.TransitionTo(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 
     const VkExtent2D shadowExtent = directionalLightShadowMap.GetExtent();
     VkRect2D renderArea{
@@ -1517,10 +1514,7 @@ void vk::backend::impl::ExecuteShadowPass()
     ExecutePointLightShadowSubpass();
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), shadowMap.GetImage(), FindDepthFormat(m_Device->GetPhysicalDevice()),
-                          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, 1,
-                          m_CascadeCount);
-    frame.m_DirectionalLightShadowMapLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    shadowMap.TransitionTo(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }
@@ -2016,13 +2010,7 @@ void vk::backend::impl::ExecuteGBufferPass()
     colorAttachments[1].imageView = m_GBuffer->GetNormalTexture().GetImageView();
     colorAttachments[2].imageView = m_GBuffer->GetAlbedoTexture().GetImageView();
 
-    const VkImageLayout previousColorLayout = m_GBuffer->GetColorLayout();
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_GBuffer->GetPositionTexture().GetImage(), VK_FORMAT_R16G16B16A16_SFLOAT, previousColorLayout,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_GBuffer->GetNormalTexture().GetImage(), VK_FORMAT_R16G16B16A16_SFLOAT, previousColorLayout,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_GBuffer->GetAlbedoTexture().GetImage(), VK_FORMAT_R8G8B8A8_UNORM, previousColorLayout,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+    m_GBuffer->TransitionColorTargets(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     FRenderingDepthAttachmentDesc depthDesc{};
     depthDesc.imageView = m_DepthRenderTarget.GetImageView();
@@ -2082,13 +2070,7 @@ void vk::backend::impl::ExecuteGBufferPass()
 
     cmd.EndRendering();
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_GBuffer->GetPositionTexture().GetImage(), VK_FORMAT_R16G16B16A16_SFLOAT,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_GBuffer->GetNormalTexture().GetImage(), VK_FORMAT_R16G16B16A16_SFLOAT,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_GBuffer->GetAlbedoTexture().GetImage(), VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    m_GBuffer->SetColorLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    m_GBuffer->TransitionColorTargets(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }

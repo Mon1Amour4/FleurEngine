@@ -178,7 +178,6 @@ struct backend::impl
         VkSemaphore m_ImagesAvailable{VK_NULL_HANDLE};
 
         FVkDepthTarget m_DirectionalLightShadowMap;
-        VkImageLayout m_DirectionalLightShadowMapLayout{VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
 
         // Persistent frame descriptors: scene UBO/SSBO and shadow maps.
         vk::abstraction::DescriptorAllocator frameDescriptors;
