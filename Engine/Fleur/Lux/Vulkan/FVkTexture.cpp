@@ -3,6 +3,8 @@
 #include <cassert>
 #include <utility>
 
+#include "FVkBuffer.h"
+#include "FVkCommand.h"
 #include "VkHelper.h"
 
 FVkTexture::FVkTexture()
@@ -63,27 +65,116 @@ void FVkTexture::Destroy()
     m_ImageFlags = 0;
 }
 
-VkImage FVkTexture::CreateImage(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, FVkAllocationCategory category,
-                                VkImageCreateInfo& createInfo, VkMemoryPropertyFlags properties, VkImageAspectFlags aspect)
+FVkTextureDesc FVkTextureDesc::Sampled(VkExtent2D extent, VkFormat format, uint32_t mipLevels, uint32_t layerCount)
 {
-    (void)physicalDevice;
+    FVkTextureDesc desc{};
+    desc.extent = VkExtent3D{extent.width, extent.height, 1};
+    desc.format = format;
+    desc.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    desc.mipLevels = mipLevels == 0 ? 1 : mipLevels;
+    desc.layerCount = layerCount;
+    desc.category = FVkAllocationCategory::Texture;
+    // Mip generation blits level N-1 into level N, so the image is a transfer source too.
+    desc.usage = desc.mipLevels > 1 ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+                                    : VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (layerCount == 6)
+        desc.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+
+    return desc;
+}
+
+FVkTextureDesc FVkTextureDesc::ColorTarget(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, bool sampled)
+{
+    FVkTextureDesc desc{};
+    desc.extent = VkExtent3D{extent.width, extent.height, 1};
+    desc.format = format;
+    desc.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    desc.samples = samples;
+    desc.category = FVkAllocationCategory::RenderTarget;
+    desc.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
+
+    return desc;
+}
+
+FVkTextureDesc FVkTextureDesc::TransientColorTarget(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples)
+{
+    FVkTextureDesc desc{};
+    desc.extent = VkExtent3D{extent.width, extent.height, 1};
+    desc.format = format;
+    desc.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    desc.samples = samples;
+    desc.category = FVkAllocationCategory::RenderTarget;
+    desc.usage = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+
+    return desc;
+}
+
+FVkTextureDesc FVkTextureDesc::DepthTarget(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, bool sampled, uint32_t layerCount)
+{
+    FVkTextureDesc desc{};
+    desc.extent = VkExtent3D{extent.width, extent.height, 1};
+    desc.format = format;
+    desc.aspect = GetDepthAspect(format);
+    desc.samples = samples;
+    desc.layerCount = layerCount;
+    desc.category = FVkAllocationCategory::RenderTarget;
+    desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
+
+    return desc;
+}
+
+FVkTextureDesc FVkTextureDesc::Volume(VkExtent3D extent, VkFormat format)
+{
+    FVkTextureDesc desc{};
+    desc.extent = extent;
+    desc.format = format;
+    desc.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    desc.imageType = VK_IMAGE_TYPE_3D;
+    desc.category = FVkAllocationCategory::Texture;
+    desc.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+    return desc;
+}
+
+VkImage FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDesc& desc)
+{
+    assert(context.device != VK_NULL_HANDLE);
+    assert(context.memoryTracker != nullptr);
+    assert(desc.format != VK_FORMAT_UNDEFINED);
+    assert(desc.usage != 0);
+
     Destroy();
 
-    m_Device = device;
-    m_MemoryTracker = &memoryTracker;
-    m_Format = createInfo.format;
-    m_ImageType = createInfo.imageType;
-    m_Aspect = aspect;
-    m_Mipmaps = createInfo.mipLevels;
-    m_ImageFlags = createInfo.flags;
-    m_Layers = createInfo.arrayLayers;
+    m_Device = context.device;
+    m_MemoryTracker = context.memoryTracker;
+    m_Format = desc.format;
+    m_ImageType = desc.imageType;
+    m_Aspect = desc.aspect;
+    m_Mipmaps = desc.mipLevels;
+    m_ImageFlags = desc.flags;
+    m_Layers = desc.layerCount;
+
+    VkImageCreateInfo createInfo{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .flags = desc.flags,
+        .imageType = desc.imageType,
+        .format = desc.format,
+        .extent = desc.extent,
+        .mipLevels = desc.mipLevels,
+        .arrayLayers = desc.layerCount,
+        .samples = desc.samples,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = desc.usage,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
 
     VK_CHECK(vkCreateImage(m_Device, &createInfo, nullptr, &m_Image));
 
     VkMemoryRequirements memRequirements;
     vkGetImageMemoryRequirements(m_Device, m_Image, &memRequirements);
 
-    m_Memory = m_MemoryTracker->Allocate(memRequirements, properties, category);
+    m_Memory = m_MemoryTracker->Allocate(memRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, desc.category);
     if (m_Memory == VK_NULL_HANDLE)
     {
         vkDestroyImage(m_Device, m_Image, nullptr);
@@ -114,6 +205,13 @@ VkImageView FVkTexture::CreateImageView()
 
 VkImageView FVkTexture::CreateImageView(VkImageViewType viewType, uint32_t layerCount)
 {
+    // Replacing the view rather than leaking the previous one.
+    if (m_ImageView != VK_NULL_HANDLE)
+    {
+        vkDestroyImageView(m_Device, m_ImageView, nullptr);
+        m_ImageView = VK_NULL_HANDLE;
+    }
+
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = m_Image;
@@ -155,4 +253,50 @@ void FVkTexture::moveFrom(FVkTexture&& other) noexcept
     other.m_Memory = VK_NULL_HANDLE;
     other.m_Mipmaps = 0;
     other.m_ImageFlags = 0;
+}
+
+bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize)
+{
+    assert(data != nullptr);
+    assert(dataSize > 0);
+    assert(desc.layerCount > 0);
+    assert(dataSize % desc.layerCount == 0 && "upload data does not divide evenly into layers");
+    assert(context.commandPool != VK_NULL_HANDLE);
+    assert(context.queue != VK_NULL_HANDLE);
+
+    const VkImage image = texture.Create(context.resources, desc);
+    if (image == VK_NULL_HANDLE)
+        return false;
+
+    // The desc the image was built from is the only thing that decides the layer stride,
+    // so the copy cannot disagree with the image about how many layers there are.
+    const VkDeviceSize layerSize = dataSize / desc.layerCount;
+
+    FVkBuffer stagingBuffer{};
+    stagingBuffer.Init(context.resources.device, context.resources.physicalDevice, *context.resources.memoryTracker, FVkAllocationCategory::Staging,
+                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT, dataSize, layerSize);
+    stagingBuffer.MemCopy(data, dataSize);
+
+    {
+        FVkSingleTimeCommandBuffer cmd(context.resources.device, context.commandPool);
+        cmd.TransitionImageLayout(image, desc.format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, desc.aspect, desc.mipLevels,
+                                  desc.layerCount);
+        cmd.CopyBufferToImage(stagingBuffer.GetBuffer(), image, desc.extent, static_cast<uint32_t>(layerSize), desc.layerCount);
+
+        if (desc.mipLevels > 1)
+        {
+            // Blits down the chain and leaves every level in SHADER_READ_ONLY_OPTIMAL.
+            cmd.GenerateMipMaps(context.resources.physicalDevice, image, desc.format, desc.extent.width, desc.extent.height, desc.mipLevels);
+        }
+        else
+        {
+            cmd.TransitionImageLayout(image, desc.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, desc.aspect,
+                                      desc.mipLevels, desc.layerCount);
+        }
+
+        cmd.Submit(context.queue);
+    }
+
+    texture.CreateImageView();
+    return true;
 }

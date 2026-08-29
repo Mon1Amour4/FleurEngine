@@ -139,7 +139,7 @@ void vk::backend::ConfigureDebugDraw(const SFLDebugDrawShaders& shaders)
         if (!geometryShader.isInitialized())
             geometryShader.Init(pImpl->m_Device->GetLogicalDevice(), geometryShaderCreateInfo);
         pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), &primitivesShader, &geometryShader, pImpl->m_TextureDescriptorSet,
-                                   pImpl->m_MultisampledRenderTarget->GetSamplesCount(), FVkDepthTarget::FindDepthFormat(pImpl->m_Device->GetPhysicalDevice()),
+                                   pImpl->m_MultisampledRenderTarget->GetSamplesCount(), FindDepthFormat(pImpl->m_Device->GetPhysicalDevice()),
                                    pImpl->m_FramesInFlight);
     }
 }
@@ -245,10 +245,7 @@ vk::backend::impl::impl(bool enableValidation,
 #endif
     m_VulkanInstance = createInstance(enableValidation, instanceExtensions, validationLayers);
     setupDebugMessenger();
-    myVkCmdBeginDebugUtilsLabelEXT =
-        reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(vkGetInstanceProcAddr(m_VulkanInstance, "vkCmdBeginDebugUtilsLabelEXT"));
-
-    myVkCmdEndDebugUtilsLabelEXT = reinterpret_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(vkGetInstanceProcAddr(m_VulkanInstance, "vkCmdEndDebugUtilsLabelEXT"));
+    vk::LoadDebugUtilsInstanceFunctions(m_VulkanInstance);
 
     m_Swapchain = std::make_unique<FVkSwapchain>();
     m_Surface = createSurface(m_VulkanInstance, pNativeHandle);
@@ -262,8 +259,7 @@ vk::backend::impl::impl(bool enableValidation,
     m_Device = FVkDevice::CreateSuitableDevice(m_VulkanInstance, deviceInfo);
     m_Device->CreateLogicalDevice(deviceExtensions);
 
-    SetDebugUtilsObjectNameEXT =
-        reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(vkGetDeviceProcAddr(m_Device->GetLogicalDevice(), "vkSetDebugUtilsObjectNameEXT"));
+    vk::LoadDebugUtilsDeviceFunctions(m_Device->GetLogicalDevice());
 
     m_Swapchain->CreateSwapchain(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Surface,
                                  {framebufferSize.x, framebufferSize.y, framebufferSize.width, framebufferSize.height}, m_Device->GetPresentQueueFamilyIndex());
@@ -353,7 +349,6 @@ vk::backend::impl::impl(bool enableValidation,
                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, m_MaxPointLights * sizeof(SFLPointLight),
                               sizeof(SFLPointLight));
 
-    m_DescriptorSetImageViewsToUpload.resize(m_FramesInFlight);
 
     {
         FVkSingleTimeCommandBuffer frameCmd = FVkSingleTimeCommandBuffer(m_Device->GetLogicalDevice(), m_ImmediateCommandPool->GetCommandPool());
@@ -366,7 +361,7 @@ vk::backend::impl::impl(bool enableValidation,
 
     m_OverlayPass = std::make_unique<FVkOverlayPass>();
     m_OverlayPass->Create(m_Device.get(), m_Swapchain.get(), m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_MultisampledRenderTarget->GetSamplesCount(),
-                          FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice()), m_FramesInFlight);
+                          FindDepthFormat(m_Device->GetPhysicalDevice()), m_FramesInFlight);
 
     m_DebugDraw = std::make_unique<FVkDebugDraw>();
 
@@ -377,8 +372,8 @@ vk::backend::impl::impl(bool enableValidation,
     m_PointLightShadowMaps.Create(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), kPointLightShadowMapResolution,
                                   FindDepthFormat(m_Device->GetPhysicalDevice()));
 
-    m_GBuffer = std::make_unique<GBuffer>(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), swapchainExtent.width,
-                                          swapchainExtent.height, FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice()));
+    m_GBuffer = std::make_unique<FVkGBuffer>(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), swapchainExtent.width,
+                                          swapchainExtent.height, FindDepthFormat(m_Device->GetPhysicalDevice()));
 }
 
 vk::backend::impl::~impl()
@@ -447,7 +442,7 @@ vk::backend::impl::~impl()
 
     // 13. Debug Utills & Validation Layers
     if (m_ValidationsEnabled)
-        destroyDebugUtilsMessenger_EXT(m_VulkanInstance, debugMessenger, nullptr);
+        vk::DestroyDebugUtilsMessenger(m_VulkanInstance, debugMessenger, nullptr);
 
     // 14. MeshInstance
     vkDestroyInstance(m_VulkanInstance, nullptr);
@@ -470,7 +465,7 @@ VkInstance vk::backend::impl::createInstance(bool enableValidation, const std::v
     VkApplicationInfo appInfo{};
     appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     appInfo.pApplicationName = "Fleur Engine";
-    appInfo.applicationVersion = VULKAN_VERSION;
+    appInfo.applicationVersion = kVulkanApiVersion;
     appInfo.pEngineName = "Fleur Engine";
     appInfo.engineVersion = VK_MAKE_API_VERSION(0, 0, 1, 0);
     appInfo.apiVersion = VK_MAKE_API_VERSION(0, m_InstanceVersion.Major, m_InstanceVersion.Minor, 0);
@@ -511,7 +506,7 @@ VkInstance vk::backend::impl::createInstance(bool enableValidation, const std::v
         createInfo.enabledLayerCount = validationLayers.size();
         createInfo.ppEnabledLayerNames = validationLayers.data();
 
-        populateDebugMessengerCreateInfo(debugCreateInfo);
+        vk::PopulateDebugMessengerCreateInfo(debugCreateInfo);
         createInfo.pNext = (VkDebugUtilsMessengerCreateInfoEXT*)&debugCreateInfo;
     }
     else
@@ -551,51 +546,14 @@ VkInstance vk::backend::impl::createInstance(bool enableValidation, const std::v
     return m_VulkanInstance;
 }
 
-void vk::backend::impl::populateDebugMessengerCreateInfo(VkDebugUtilsMessengerCreateInfoEXT& createInfo)
-{
-    createInfo = {};
-    createInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
-    createInfo.messageSeverity =
-        VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-    createInfo.messageType =
-        VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-    createInfo.pfnUserCallback = debugCallback;
-}
 void vk::backend::impl::setupDebugMessenger()
 {
     VkDebugUtilsMessengerCreateInfoEXT createInfo;
-    populateDebugMessengerCreateInfo(createInfo);
+    vk::PopulateDebugMessengerCreateInfo(createInfo);
 
-    if (createDebugUtilsMessenger_EXT(m_VulkanInstance, &createInfo, nullptr, &debugMessenger) != VK_SUCCESS)
+    if (vk::CreateDebugUtilsMessenger(m_VulkanInstance, &createInfo, nullptr, &debugMessenger) != VK_SUCCESS)
     {
         DBG_PRINTM("Failed to set up debug messenger");
-    }
-}
-
-// clang-format off
-VkResult vk::backend::impl::createDebugUtilsMessenger_EXT(VkInstance instance, 
-                                                          const VkDebugUtilsMessengerCreateInfoEXT* pCreateInfo,
-                                                          const VkAllocationCallbacks* pAllocator, 
-                                                          VkDebugUtilsMessengerEXT* pDebugMessenger)
-// clang-format on
-{
-    auto func = (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT");
-    if (func != nullptr)
-    {
-        return func(instance, pCreateInfo, pAllocator, pDebugMessenger);
-    }
-    else
-    {
-        return VK_ERROR_EXTENSION_NOT_PRESENT;
-    }
-}
-
-void vk::backend::impl::destroyDebugUtilsMessenger_EXT(VkInstance instance, VkDebugUtilsMessengerEXT debugMessenger, const VkAllocationCallbacks* pAllocator)
-{
-    auto func = (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT");
-    if (func != nullptr)
-    {
-        func(instance, debugMessenger, pAllocator);
     }
 }
 
@@ -684,7 +642,7 @@ FVkPipeline* vk::backend::impl::createOpaquePipeline(Fleur::Graphics::SFLShaderB
     pipelineInfo.samplesCount = samplesCount;
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     pipelineInfo.colorFormat = m_Swapchain->GetImageFormat();
-    pipelineInfo.depthFormat = FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
 
     return createGraphicsPipeline("opaque", pVertexInfo, pFragmentInfo, pipelineInfo);
 }
@@ -702,7 +660,7 @@ FVkPipeline* vk::backend::impl::createTransparentPipeline(Fleur::Graphics::SFLSh
     pipelineInfo.samplesCount = samplesCount;
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     pipelineInfo.colorFormat = m_Swapchain->GetImageFormat();
-    pipelineInfo.depthFormat = FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
 
     return createGraphicsPipeline("opaque", pVertexInfo, pFragmentInfo, pipelineInfo);
 }
@@ -728,7 +686,7 @@ FVkPipeline* vk::backend::impl::createShadowPipeline(Fleur::Graphics::SFLShaderB
     // Depth-only dynamic rendering.
     pipelineInfo.colorAttachmentCount = 0;
     pipelineInfo.colorFormat = VK_FORMAT_UNDEFINED;
-    pipelineInfo.depthFormat = FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
 
     // Shadow bias. Values are starting points, tune later.
     pipelineInfo.depthBiasEnable = true;
@@ -754,7 +712,7 @@ FVkPipeline* vk::backend::impl::createGBufferPipeline(Fleur::Graphics::SFLShader
     pipelineInfo.colorFormats[0] = VK_FORMAT_R16G16B16A16_SFLOAT;
     pipelineInfo.colorFormats[1] = VK_FORMAT_R16G16B16A16_SFLOAT;
     pipelineInfo.colorFormats[2] = VK_FORMAT_R8G8B8A8_UNORM;
-    pipelineInfo.depthFormat = FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
 
     FVkPipeline* pipeline = createGraphicsPipeline("gbuffer", pVertexInfo, pFragmentInfo, pipelineInfo);
 
@@ -770,8 +728,7 @@ FVkPipeline* vk::backend::impl::createGBufferPipeline(Fleur::Graphics::SFLShader
     return pipeline;
 }
 
-FVkPipeline* vk::backend::impl::createDeferredLightingPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo,
-                                                                 Fleur::Graphics::SFLShaderBytecode pFragmentInfo)
+FVkPipeline* vk::backend::impl::createDeferredLightingPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo)
 {
     vk::GetPipelineInfo pipelineInfo{};
     pipelineInfo.blendEnable = false;
@@ -786,20 +743,6 @@ FVkPipeline* vk::backend::impl::createDeferredLightingPipeline(Fleur::Graphics::
     return createGraphicsPipeline("deferredLighting", pVertexInfo, pFragmentInfo, pipelineInfo);
 }
 
-VkShaderModule vk::backend::impl::createShaderModule(Fleur::Graphics::SFLShaderBytecode* pShaderInfo)
-{
-    VkShaderModuleCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    createInfo.codeSize = pShaderInfo->sizeBytes;
-    createInfo.pCode = reinterpret_cast<const uint32_t*>(pShaderInfo->shaderCode);
-
-    VkShaderModule shaderModule;
-    VK_CHECK(vkCreateShaderModule(m_Device->GetLogicalDevice(), &createInfo, nullptr, &shaderModule));
-
-    return shaderModule;
-}
-
-
 void vk::backend::impl::createTextureDescriptorPool()
 {
     std::array<VkDescriptorPoolSize, 2> poolSizes{};
@@ -811,7 +754,7 @@ void vk::backend::impl::createTextureDescriptorPool()
 
     VkDescriptorPoolCreateInfo poolInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                         .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
-                                         .maxSets = 6,
+                                        .maxSets = 6,
                                         .poolSizeCount = poolSizes.size(),
                                         .pPoolSizes = poolSizes.data()};
 
@@ -930,46 +873,6 @@ void vk::backend::impl::uploadTextures(Fleur::Graphics::SFLImageViewInfo* pInfo)
     }
 }
 
-void vk::backend::impl::SFLCmdBuffer::invalidate()
-{
-    for (size_t i = 0; i < validation.size(); i++)
-    {
-        validation[i] = false;
-    }
-}
-bool vk::backend::impl::SFLCmdBuffer::areValid()
-{
-    for (size_t i = 0; i < validation.size(); i++)
-    {
-        if (validation[i] == false)
-            return false;
-    }
-    return true;
-}
-
-VkImageView vk::backend::impl::createTextureImageView(VkImage& image, VkFormat format)
-{
-    return createImageView(image, format, VK_IMAGE_ASPECT_COLOR_BIT);
-}
-VkImageView vk::backend::impl::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags)
-{
-    VkImageViewCreateInfo viewInfo{};
-    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    viewInfo.image = image;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    viewInfo.format = format;
-    viewInfo.subresourceRange.aspectMask = aspectFlags;
-    viewInfo.subresourceRange.baseMipLevel = 0;
-    viewInfo.subresourceRange.levelCount = 1;
-    viewInfo.subresourceRange.baseArrayLayer = 0;
-    viewInfo.subresourceRange.layerCount = 1;
-
-    // TODO destroy it upon application termination
-    VkImageView imageView;
-    VK_CHECK(vkCreateImageView(m_Device->GetLogicalDevice(), &viewInfo, nullptr, &imageView));
-
-    return imageView;
-}
 VkSampler vk::backend::impl::createTextureSampler()
 {
     VkSamplerCreateInfo samplerInfo{};
@@ -1063,51 +966,18 @@ void vk::backend::impl::createFallbackTexture(Fleur::Graphics::SFLImageView& vie
     // ---------- cubemap texture placeholder ----------
     m_FallbackCubemapTexture = std::make_unique<FVkTexture>();
 
-    VkImageAspectFlagBits cubemapAspect = VK_IMAGE_ASPECT_COLOR_BIT;
-    uint32_t cubemapMimMapCount = 1;
-    uint32_t layerSize = view.w * view.h * view.channels;
-    uint32_t imageSize = layerSize * CUBEMAP_LAYERS_COUNT;
+    FVkTextureDesc cubemapDesc = FVkTextureDesc::Sampled(VkExtent2D{view.w, view.h}, format, 1, kCubemapLayersCount);
+    cubemapDesc.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 
-    VkImageCreateInfo imageInfo{};
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageInfo.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-    imageInfo.extent.width = view.w;
-    imageInfo.extent.height = view.h;
-    imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = cubemapMimMapCount;
-    imageInfo.arrayLayers = CUBEMAP_LAYERS_COUNT;
-    imageInfo.format = format;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-    std::vector<char> buffer(imageSize);
-    for (size_t i = 0; i < CUBEMAP_LAYERS_COUNT; i++)
+    // Every face of the placeholder cube is the same image.
+    const size_t layerSize = size_t(view.w) * view.h * view.channels;
+    std::vector<char> buffer(layerSize * kCubemapLayersCount);
+    for (size_t i = 0; i < kCubemapLayersCount; i++)
     {
         memcpy(buffer.data() + (layerSize * i), view.pData, layerSize);
     }
 
-    FVkBuffer stagingBuffer{};
-    stagingBuffer.Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), FVkAllocationCategory::Staging,
-                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT, imageSize, layerSize);
-    stagingBuffer.MemCopy(buffer.data(), imageSize);
-
-    VkImage cubemapImage = m_FallbackCubemapTexture->CreateImage(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(),
-                                                                 FVkAllocationCategory::Texture, imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, cubemapAspect);
-
-    {
-        FVkSingleTimeCommandBuffer frameCmd = FVkSingleTimeCommandBuffer(m_Device->GetLogicalDevice(), m_ImmediateCommandPool->GetCommandPool());
-        frameCmd.TransitionImageLayout(cubemapImage, format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, cubemapAspect, cubemapMimMapCount,
-                                       CUBEMAP_LAYERS_COUNT);
-        frameCmd.CopyBufferToImage(stagingBuffer.GetBuffer(), cubemapImage, VkExtent2D{view.w, view.h}, layerSize, CUBEMAP_LAYERS_COUNT);
-        frameCmd.TransitionImageLayout(cubemapImage, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, cubemapAspect,
-                                       cubemapMimMapCount, CUBEMAP_LAYERS_COUNT);
-        frameCmd.Submit(m_Device->GetGraphicsQueue());
-    }
-    m_FallbackCubemapTexture->CreateImageView();
+    UploadTexture(uploadContext(), *m_FallbackCubemapTexture, cubemapDesc, buffer.data(), buffer.size());
 }
 
 void vk::backend::impl::updateTextureDescriptorSet(VkDescriptorSet& set, uint32_t idx, VkImageView imageView, VkSampler& sampler)
@@ -1133,62 +1003,16 @@ void vk::backend::impl::updateTextureDescriptorSet(VkDescriptorSet& set, uint32_
 void vk::backend::impl::createTexture(Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
                                       uint32_t layerCount)
 {
-    uint32_t channels = GetChannelsNumFromFormat(format);
-
     if (mipLevels == 0)
         mipLevels = 1;
 
-    const VkImageUsageFlags attachmentUsage = aspect == VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                                                                                   : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    FVkTextureDesc desc = FVkTextureDesc::Sampled(VkExtent2D{view.w, view.h}, format, mipLevels, layerCount);
+    desc.aspect = aspect;
 
-    VkImageCreateInfo imageInfo{
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = format,
-        .extent = VkExtent3D{.width = view.w, .height = view.h, .depth = 1},
-        .mipLevels = mipLevels,
-        .arrayLayers = layerCount,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-    if (layerCount == 6)
-        imageInfo.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-    imageInfo.usage = (mipLevels > 1) ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-                                      : VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    assert(view.channels == GetChannelsNumFromFormat(format) && "source channel count must match the texture format");
+    const VkDeviceSize dataSize = VkDeviceSize(view.w) * view.h * view.channels * layerCount;
 
-    VkImage vkImage = texture.CreateImage(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(),
-                                          FVkAllocationCategory::Texture, imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, aspect);
-
-    VkDeviceSize layerSize = view.w * view.h * channels;
-    VkDeviceSize imageSize = layerSize * view.layerCount;
-
-
-    FVkBuffer stagingBuffer{};
-    stagingBuffer.Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), FVkAllocationCategory::Staging,
-                       VK_BUFFER_USAGE_TRANSFER_SRC_BIT, imageSize, layerSize);
-
-    stagingBuffer.MemCopy(view.pData, imageSize);
-
-    {
-        FVkSingleTimeCommandBuffer frameCmd = FVkSingleTimeCommandBuffer(m_Device->GetLogicalDevice(), m_ImmediateCommandPool->GetCommandPool());
-        frameCmd.TransitionImageLayout(vkImage, format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, aspect, mipLevels, layerCount);
-        frameCmd.CopyBufferToImage(stagingBuffer.GetBuffer(), vkImage, VkExtent2D{view.w, view.h}, layerSize, layerCount);
-        if (mipLevels > 1)
-        {
-            frameCmd.GenerateMipMaps(m_Device->GetPhysicalDevice(), vkImage, format, view.w, view.h, mipLevels);
-        }
-        else
-        {
-            frameCmd.TransitionImageLayout(vkImage, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, aspect, mipLevels,
-                                           layerCount);
-        }
-
-        frameCmd.Submit(m_Device->GetGraphicsQueue());
-    }
-
-    texture.CreateImageView();
+    UploadTexture(uploadContext(), texture, desc, view.pData, dataSize);
 }
 
 void vk::backend::impl::startResize()
@@ -1238,7 +1062,7 @@ void vk::backend::impl::createSkybox(AssetID id, SFLShaderStages shaderStages)
 
     m_Skybox = std::make_unique<FVkSkybox>();
     m_Skybox->Create(m_Device.get(), m_Swapchain.get(), m_FallbackCubemapTexture->GetImageView(), &skyboxShader, m_MultisampledRenderTarget->GetSamplesCount(),
-                     FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice()));
+                     FindDepthFormat(m_Device->GetPhysicalDevice()));
 }
 void vk::backend::impl::setSkybox(AssetID id)
 {
@@ -1271,7 +1095,7 @@ void vk::backend::impl::createFloor(AssetID texture, SFLShaderStages shaderStage
         idx = m_FallbackTextureIdx;
 
     m_Floor->Create(m_Device.get(), m_Swapchain.get(), &floorShader, m_TextureMap[idx].GetImageView(), height, m_MultisampledRenderTarget->GetSamplesCount(),
-                    FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice()));
+                    FindDepthFormat(m_Device->GetPhysicalDevice()));
 }
 
 void vk::backend::impl::setFloor(AssetID texture, float height)
@@ -1300,10 +1124,8 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
         m_DeferredLightingPipeline = createDeferredLightingPipeline(vertex, fragment);
 
         const VkDescriptorSetLayout layout = m_DeferredLightingPipelineLayout->GetSetLayout(1);
-        VkDescriptorSetAllocateInfo allocInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                              .descriptorPool = m_DescriptorPool,
-                                              .descriptorSetCount = 1,
-                                              .pSetLayouts = &layout};
+        VkDescriptorSetAllocateInfo allocInfo{
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layout};
         VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &allocInfo, &m_GBufferLightingDescriptorSet));
 
         vk::abstraction::DescriptorWriter writer{};
@@ -1376,45 +1198,6 @@ void vk::backend::impl::updatePointLight(const SFLPointLight* light, uint32_t li
     m_PointLightsBuffer->UploadDataToBuffer(light, lightCount);
 }
 
-std::vector<Fleur::Vec4> vk::backend::impl::getFrustumCornersWorldSpace(const Fleur::Mat4& proj, const Fleur::Mat4& view)
-{
-    const auto inv = Fleur::Math::inverse(proj * view);
-
-    std::vector<Fleur::Vec4> frustumCorners;
-    for (unsigned int x = 0; x < 2; ++x)
-    {
-        for (unsigned int y = 0; y < 2; ++y)
-        {
-            for (unsigned int z = 0; z < 2; ++z)
-            {
-                const Fleur::Vec4 pt = inv * Fleur::Vec4(2.0f * x - 1.0f, 2.0f * y - 1.0f, z, 1.0f);
-                frustumCorners.push_back(pt / pt.w);
-            }
-        }
-    }
-
-    return frustumCorners;
-}
-std::array<Fleur::Vec4, 8> vk::backend::impl::SplitFrustum(const std::vector<Fleur::Vec4>& corners, float splitNear, float splitFar)
-{
-    std::array<Fleur::Vec4, 8> result{};
-
-    const int nearIndices[4] = {0, 2, 4, 6};
-    const int farIndices[4] = {1, 3, 5, 7};
-
-    for (int i = 0; i < 4; ++i)
-    {
-        const auto& nearCorner = corners[nearIndices[i]];
-        const auto& farCorner = corners[farIndices[i]];
-
-        result[nearIndices[i]] = nearCorner + (farCorner - nearCorner) * splitNear;
-
-        result[farIndices[i]] = nearCorner + (farCorner - nearCorner) * splitFar;
-    }
-
-    return result;
-}
-
 void vk::backend::impl::updateShadowMapDescriptorSets()
 {
     for (size_t i = 0; i < m_Frames.size(); ++i)
@@ -1429,68 +1212,13 @@ void vk::backend::impl::updateShadowMapDescriptorSets()
     }
 }
 
-void vk::backend::impl::BeginRendering(VkCommandBuffer cmd, const FBeginRenderingDesc& desc)
-{
-    const uint32_t colorAttachmentCount = desc.colorAttachmentCount != 0 ? desc.colorAttachmentCount : (desc.colorAttachment ? 1u : 0u);
-    std::vector<VkRenderingAttachmentInfoKHR> colorAttachmentInfos(colorAttachmentCount);
-    VkRenderingAttachmentInfoKHR depthAttachmentInfo{};
-
-    const VkRenderingAttachmentInfoKHR* pColorAttachments = colorAttachmentInfos.data();
-    const VkRenderingAttachmentInfoKHR* pDepthAttachment = nullptr;
-
-    for (uint32_t i = 0; i < colorAttachmentCount; ++i)
-    {
-        const FRenderingColorAttachmentDesc& colorDesc = desc.colorAttachment[i];
-        VkRenderingAttachmentInfoKHR& colorInfo = colorAttachmentInfos[i];
-        colorInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR;
-        colorInfo.imageView = colorDesc.imageView;
-        colorInfo.imageLayout = colorDesc.imageLayout;
-        colorInfo.resolveMode = colorDesc.resolveMode;
-        colorInfo.resolveImageView = colorDesc.resolveImageView;
-        colorInfo.resolveImageLayout = colorDesc.resolveImageLayout;
-        colorInfo.loadOp = colorDesc.loadOp;
-        colorInfo.storeOp = colorDesc.storeOp;
-        colorInfo.clearValue = colorDesc.clearValue;
-    }
-
-    if (desc.depthAttachment)
-    {
-        depthAttachmentInfo.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR;
-        depthAttachmentInfo.pNext = nullptr;
-        depthAttachmentInfo.imageView = desc.depthAttachment->imageView;
-        depthAttachmentInfo.imageLayout = desc.depthAttachment->imageLayout;
-        depthAttachmentInfo.resolveMode = VK_RESOLVE_MODE_NONE;
-        depthAttachmentInfo.resolveImageView = VK_NULL_HANDLE;
-        depthAttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        depthAttachmentInfo.loadOp = desc.depthAttachment->loadOp;
-        depthAttachmentInfo.storeOp = desc.depthAttachment->storeOp;
-        depthAttachmentInfo.clearValue = desc.depthAttachment->clearValue;
-
-        pDepthAttachment = &depthAttachmentInfo;
-    }
-
-    VkRenderingInfoKHR renderingInfo{};
-    renderingInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO_KHR;
-    renderingInfo.pNext = nullptr;
-    renderingInfo.flags = 0;
-    renderingInfo.renderArea = desc.renderArea;
-    renderingInfo.layerCount = desc.layerCount;
-    renderingInfo.viewMask = desc.viewMask;
-    renderingInfo.colorAttachmentCount = colorAttachmentCount;
-    renderingInfo.pColorAttachments = pColorAttachments;
-    renderingInfo.pDepthAttachment = pDepthAttachment;
-    renderingInfo.pStencilAttachment = nullptr;
-
-    vkCmdBeginRendering(cmd, &renderingInfo);
-}
-
 void vk::backend::impl::BeginShadowRendering()
 {
     auto& frame = GetCurrentFrame();
     auto& cmd = frame.m_CommandBuffers;
     auto& directionalLightShadowMap = frame.m_DirectionalLightShadowMap;
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), directionalLightShadowMap.GetImage(), FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice()),
+    transitionImageLayout(*cmd.GetCommandBuffer(), directionalLightShadowMap.GetImage(), FindDepthFormat(m_Device->GetPhysicalDevice()),
                           frame.m_DirectionalLightShadowMapLayout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, 1,
                           m_CascadeCount);
     frame.m_DirectionalLightShadowMapLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -1679,12 +1407,12 @@ void vk::backend::impl::UpdateDirectionalShadowFrustum(const Fleur::Vec3& lightD
 
     m_CascadeSplits.Update(m_FrameData.camera.nearPlane, m_FrameData.camera.farPlane, 1.0f, m_CascadeCount);
 
-    const auto cameraFrustumInWorld = getFrustumCornersWorldSpace(m_FrameData.camera.proj, m_FrameData.camera.view);
+    const auto cameraFrustumInWorld = Fleur::ShadowMath::GetFrustumCornersWorldSpace(m_FrameData.camera.proj, m_FrameData.camera.view);
     float previousSplit = 0.0f;
     for (size_t i = 0; i < m_CascadeCount; ++i)
     {
         const float currentSplit = m_CascadeSplits.splits[i];
-        const auto cascadeCorners = SplitFrustum(cameraFrustumInWorld, previousSplit, currentSplit);
+        const auto cascadeCorners = Fleur::ShadowMath::SplitFrustum(cameraFrustumInWorld, previousSplit, currentSplit);
         m_CascadeShadowFrustums[i] = BuildDirectionalShadowFrustum(cascadeCorners, lightDirection, &sceneCorners, i);
         previousSplit = currentSplit;
     }
@@ -1789,7 +1517,7 @@ void vk::backend::impl::ExecuteShadowPass()
     ExecutePointLightShadowSubpass();
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), shadowMap.GetImage(), FVkDepthTarget::FindDepthFormat(m_Device->GetPhysicalDevice()),
+    transitionImageLayout(*cmd.GetCommandBuffer(), shadowMap.GetImage(), FindDepthFormat(m_Device->GetPhysicalDevice()),
                           VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_DEPTH_BIT, 1,
                           m_CascadeCount);
     frame.m_DirectionalLightShadowMapLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -2234,7 +1962,7 @@ void vk::backend::impl::drawModel(AssetID id, const Fleur::Mat4& modelTransform)
 }
 
 VkDescriptorSet vk::backend::impl::GetGBufferMaterialDescriptorSet(PrimitiveDrawInfo& primitive, VkDescriptorSetLayout materialSetLayout,
-                                                                     VkImageView fallbackImageView)
+                                                                   VkImageView fallbackImageView)
 {
     VkImageView diffuseImageView = fallbackImageView;
     if (primitive.material.albedo >= 0)
@@ -2267,56 +1995,6 @@ void vk::backend::impl::ClearFrameDrawItems()
     m_TransparentDrawItems.clear();
 }
 
-
-// GBuffer
-vk::backend::impl::GBuffer::GBuffer(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t width, uint32_t height,
-                                    VkFormat depthFormat)
-    : m_Device(device)
-    , m_PhysicalDevice(physicalDevice)
-    , m_MemoryTracker(memoryTracker)
-    , m_Width(width)
-    , m_Height(height)
-{
-    // Create Textures
-    createTexture(position, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT);
-    createTexture(normal, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT);
-    createTexture(albedo, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT);
-    createTexture(depth, depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
-}
-
-vk::backend::impl::GBuffer::~GBuffer()
-{
-}
-
-void vk::backend::impl::GBuffer::createTexture(FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect)
-{
-    uint32_t mipLevels = 1;
-    uint32_t layerCount = 1;
-    uint32_t arrayLayers = 1;
-    uint32_t channels = GetChannelsNumFromFormat(format);
-
-    const VkImageUsageFlags attachmentUsage = (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0 ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                                                                                          : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-
-    VkImageCreateInfo imageInfo{
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = format,
-        .extent = VkExtent3D{.width = m_Width, .height = m_Height, .depth = 1},
-        .mipLevels = mipLevels,
-        .arrayLayers = arrayLayers,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = attachmentUsage | VK_IMAGE_USAGE_SAMPLED_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-
-    VkImage vkImage = texture.CreateImage(m_Device, m_PhysicalDevice, m_MemoryTracker, FVkAllocationCategory::RenderTarget, imageInfo,
-                                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, aspect);
-
-    texture.CreateImageView();
-}
 
 void vk::backend::impl::ExecuteGBufferPass()
 {
@@ -2451,7 +2129,7 @@ void vk::backend::impl::ExecuteLightingPass()
     cmd.SetScissors(renderArea);
 
     std::array<VkDescriptorSet, 5> descriptorSets{frame.scene.m_SceneDataDescriptor, m_GBufferLightingDescriptorSet, m_PointLightsDescriptorSet,
-                                                   frame.scene.m_ShadowMapDescriptorSet, m_PointLightShadowMapsDescriptorSet};
+                                                  frame.scene.m_ShadowMapDescriptorSet, m_PointLightShadowMapsDescriptorSet};
     cmd.BindDescriptorSets(m_DeferredLightingPipelineLayout->Get(), descriptorSets.data(), descriptorSets.size());
     cmd.Draw(3);
     cmd.EndRendering();

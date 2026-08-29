@@ -66,40 +66,10 @@ void ShadowMapOffsetTexture::Create(VkDevice device, VkPhysicalDevice physicalDe
     Generate(kPatternExtent, filterSize);
     m_Device = device;
 
-    VkImageCreateInfo imageInfo{};
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_3D;
-    imageInfo.format = VK_FORMAT_R32G32_SFLOAT;
-    imageInfo.extent = m_TextureExtent;
-    imageInfo.mipLevels = 1;
-    imageInfo.arrayLayers = 1;
-    imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    const FVkUploadContext uploadContext{{device, physicalDevice, &memoryTracker}, commandPool, graphicsQueue};
+    const FVkTextureDesc desc = FVkTextureDesc::Volume(m_TextureExtent, VK_FORMAT_R32G32_SFLOAT);
 
-    m_Texture.CreateImage(device, physicalDevice, memoryTracker, FVkAllocationCategory::Texture, imageInfo,
-                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
-
-    FVkBuffer stagingBuffer{};
-    const VkDeviceSize imageSize = static_cast<VkDeviceSize>(m_Data.size() * sizeof(float));
-    stagingBuffer.Init(device, physicalDevice, memoryTracker, FVkAllocationCategory::Staging, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                       imageSize, sizeof(float) * 2);
-    stagingBuffer.MemCopy(m_Data.data(), imageSize);
-
-    {
-        FVkSingleTimeCommandBuffer commandBuffer(device, commandPool);
-        commandBuffer.TransitionImageLayout(m_Texture.GetImage(), imageInfo.format, VK_IMAGE_LAYOUT_UNDEFINED,
-                                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
-        commandBuffer.CopyBufferToImage(stagingBuffer.GetBuffer(), m_Texture.GetImage(), m_TextureExtent,
-                                        static_cast<uint32_t>(imageSize), 1);
-        commandBuffer.TransitionImageLayout(m_Texture.GetImage(), imageInfo.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1);
-        commandBuffer.Submit(graphicsQueue);
-    }
-
-    m_Texture.CreateImageView();
+    UploadTexture(uploadContext, m_Texture, desc, m_Data.data(), m_Data.size() * sizeof(float));
 
     VkSamplerCreateInfo samplerInfo{};
     samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;

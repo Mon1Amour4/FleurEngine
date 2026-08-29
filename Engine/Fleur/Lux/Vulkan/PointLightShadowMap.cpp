@@ -43,21 +43,13 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
 
     for (uint32_t index = 0; index < m_TextureCount; ++index)
     {
-        VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        imageInfo.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-        imageInfo.imageType = VK_IMAGE_TYPE_2D;
-        imageInfo.format = m_DepthFormat;
-        imageInfo.extent = {m_Extent.width, m_Extent.height, 1};
-        imageInfo.mipLevels = 1;
-        imageInfo.arrayLayers = kCubeLayers;
-        imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
-        imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-        imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        FVkTextureDesc desc = FVkTextureDesc::DepthTarget(m_Extent, m_DepthFormat, VK_SAMPLE_COUNT_1_BIT, true, kCubeLayers);
+        desc.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+        // Sampled as depth only, even when the chosen depth format also carries stencil.
+        desc.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
 
-        m_PointLightShadowMaps[index].CreateImage(m_Device, m_PhysicalDevice, memoryTracker, FVkAllocationCategory::RenderTarget, imageInfo,
-                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        const FVkTextureContext textureContext{m_Device, m_PhysicalDevice, &memoryTracker};
+        m_PointLightShadowMaps[index].Create(textureContext, desc);
         m_PointLightShadowMaps[index].CreateImageView(VK_IMAGE_VIEW_TYPE_CUBE, kCubeLayers);
 
         VkImageViewCreateInfo arrayViewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};

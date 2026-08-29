@@ -27,6 +27,10 @@ SET(PROJECT_HEADERS
     FVkSkybox.h
     FVkFloor.h
     FVkDebugDraw.h
+    FVkDebugMessenger.h
+    FVkDrawList.h
+    FVkDynamicRendering.h
+    FVkGBuffer.h
     FVkDepthTarget.h
     FVkOverlayPass.h
     ShadowMapOffsetTexture.h
@@ -54,6 +58,9 @@ SET(PROJECT_SOURCES
     FVkSkybox.cpp
     FVkFloor.cpp
     FVkDebugDraw.cpp
+    FVkDebugMessenger.cpp
+    FVkDynamicRendering.cpp
+    FVkGBuffer.cpp
     FVkDepthTarget.cpp
     FVkOverlayPass.cpp
     ShadowMapOffsetTexture.cpp

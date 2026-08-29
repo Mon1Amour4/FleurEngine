@@ -21,24 +21,11 @@ void FVkDepthTarget::Create(const FVkDevice* device, FVkCommandPool* immediateCo
     m_LayerCount = layerCount;
     m_Format = FindDepthFormat(m_DeviceContext->GetPhysicalDevice());
 
-    VkImageCreateInfo imageInfo{};
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageInfo.extent.width = extent.width;
-    imageInfo.extent.height = extent.height;
-    imageInfo.extent.depth = 1;
-    imageInfo.mipLevels = 1;
-    imageInfo.arrayLayers = layerCount;
-    imageInfo.format = m_Format;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    imageInfo.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0);
-    imageInfo.samples = sampleCount;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    const FVkTextureContext textureContext{m_DeviceContext->GetLogicalDevice(), m_DeviceContext->GetPhysicalDevice(),
+                                           &m_DeviceContext->GetMemoryTracker()};
 
     m_Texture = std::make_unique<FVkTexture>();
-    VkImage vkImage = m_Texture->CreateImage(m_DeviceContext->GetLogicalDevice(), m_DeviceContext->GetPhysicalDevice(), m_DeviceContext->GetMemoryTracker(),
-                                             FVkAllocationCategory::RenderTarget, imageInfo, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, GetDepthAspect(m_Format));
+    VkImage vkImage = m_Texture->Create(textureContext, FVkTextureDesc::DepthTarget(extent, m_Format, sampleCount, sampled, layerCount));
     if (layerCount > 1)
         m_Texture->CreateImageView(VK_IMAGE_VIEW_TYPE_2D_ARRAY, layerCount);
     else
@@ -80,10 +67,4 @@ VkImageView FVkDepthTarget::GetImageView() const
 VkImage FVkDepthTarget::GetImage() const
 {
     return m_Texture ? m_Texture->GetImage() : VK_NULL_HANDLE;
-}
-
-VkFormat FVkDepthTarget::FindDepthFormat(VkPhysicalDevice device)
-{
-    return FindSupportedFormat(device, {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT}, VK_IMAGE_TILING_OPTIMAL,
-                               VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
 }

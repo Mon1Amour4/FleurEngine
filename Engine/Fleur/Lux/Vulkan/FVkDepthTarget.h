@@ -40,8 +40,6 @@ public:
         return m_Format;
     }
 
-    static VkFormat FindDepthFormat(VkPhysicalDevice device);
-
 private:
     // Non-owning context pointers. The caller must keep both objects alive until this target is destroyed.
     const FVkDevice* m_DeviceContext{nullptr};

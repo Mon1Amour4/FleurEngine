@@ -25,6 +25,10 @@
 #include "FVkBuffer.h"
 #include "FVkCommand.h"
 #include "FVkDebugDraw.h"
+#include "FVkDebugMessenger.h"
+#include "FVkDrawList.h"
+#include "FVkDynamicRendering.h"
+#include "FVkGBuffer.h"
 #include "FVkDepthTarget.h"
 #include "FVkDevice.h"
 #include "FVkFloor.h"
@@ -50,12 +54,11 @@
         logMessage << moduleText << text;     \
         FL_CORE_INFO("{}", logMessage.str()); \
     } while (false);
-#define MODULE "[Vulkan] "
 #define DBG_PRINTM(text)                      \
     do                                        \
     {                                         \
         std::ostringstream logMessage;        \
-        logMessage << MODULE << text;         \
+        logMessage << "[Vulkan] " << text;    \
         FL_CORE_INFO("{}", logMessage.str()); \
     } while (false);
 #else
@@ -63,260 +66,24 @@
     do                              \
     {                               \
     } while (false)
-#define MODULE
 #define DBG_PRINTM(text) \
     do                   \
     {                    \
     } while (false)
 #endif
 
-#define VULKAN_VERSION VK_API_VERSION_1_4
-#define CUBEMAP_LAYERS_COUNT 6
+constexpr uint32_t kVulkanApiVersion = VK_API_VERSION_1_4;
+// Image2D.h has its own CUBEMAP_LAYERS_COUNT macro; this one is deliberately named
+// differently so the two never collide in a translation unit that sees both.
+constexpr uint32_t kCubemapLayersCount = 6;
 
 constexpr uint32_t MAX_TEXTURES = 4096;
 constexpr uint32_t POINT_LIGHTS_CAPACITY = 100;
 
 #pragma endregion
 
-#pragma region Structs
-
-struct SGPUMaterial
-{
-    Fleur::Vec4 baseColorFactor{1};
-    int32_t albedo{-1};
-    int32_t normal{-1};
-    float metallic{1};
-    float roughness{1};
-    float alphaCutoff{0};
-};
-struct InstancesBatch
-{
-    uint32_t instancesCount{};
-    uint32_t instanceStartIdx{};
-
-    uint32_t globalNodeStartIdx{};
-    uint32_t nodeTransformCount{};
-};
-struct InstanceDrawInfo
-{
-    uint32_t drawCount;
-    uint32_t globalNodeTransformStartIdx;
-
-    uint32_t primitiveCount;
-    uint32_t globalPrimitiveStartIdx;
-};
-
-struct PrimitiveDrawInfo
-{
-    FLAlphaMode bucket{FLAlphaMode::FL_OPAQUE};
-
-    uint64_t indexCount{0};
-    uint64_t vertexCount{0};
-
-    uint64_t indexOffset{0};
-    uint64_t vertexOffset{0};
-
-    SGPUMaterial material;
-
-    // The material set is shared by every instance of this primitive.  Its
-    // image views are retained so a completed asynchronous texture load can
-    // refresh the descriptor exactly once.
-    VkDescriptorSet gBufferMaterialDescriptorSet{VK_NULL_HANDLE};
-    VkImageView gBufferDiffuseImageView{VK_NULL_HANDLE};
-    VkImageView gBufferSpecularImageView{VK_NULL_HANDLE};
-
-    Fleur::Vec3 boundingBoxCenter{};
-
-    void FromMaterial(const Fleur::Graphics::FLMaterial& mat)
-    {
-        material.albedo = mat.albedo;
-        material.normal = mat.normal;
-
-        material.alphaCutoff = mat.alphaCutoff;
-        material.baseColorFactor = mat.baseColorFactor;
-    }
-};
-
-SFLDrawPushConstants MakeDrawPushConstants(const PrimitiveDrawInfo& info)
-{
-    SFLDrawPushConstants constants{};
-    constants.textureIndices.x = info.material.albedo;
-    constants.textureIndices.y = info.material.normal;
-    constants.baseColorFactor = {info.material.baseColorFactor.r, info.material.baseColorFactor.g, info.material.baseColorFactor.b,
-                                 info.material.baseColorFactor.a};
-    constants.materialParams.x = info.material.alphaCutoff;
-
-    return constants;
-}
-#pragma endregion
-
-// ---------- static function ----------
-static const char* SeverityToString(VkDebugUtilsMessageSeverityFlagBitsEXT severity)
-{
-    switch (severity)
-    {
-    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT:
-        return "VERBOSE";
-    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT:
-        return "INFO";
-    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT:
-        return "WARNING";
-    case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT:
-        return "ERROR";
-    default:
-        return "UNKNOWN";
-    }
-}
-
-static std::string MessageTypeToString(VkDebugUtilsMessageTypeFlagsEXT type)
-{
-    std::string result;
-
-    if (type & VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT)
-        result += "GENERAL ";
-
-    if (type & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)
-        result += "VALIDATION ";
-
-    if (type & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)
-        result += "PERFORMANCE ";
-
-    if (type & VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT)
-        result += "DEVICE_ADDRESS_BINDING ";
-
-    return result.empty() ? "UNKNOWN" : result;
-}
-
-static const char* ObjectTypeToString(VkObjectType type)
-{
-    switch (type)
-    {
-    case VK_OBJECT_TYPE_INSTANCE:
-        return "INSTANCE";
-    case VK_OBJECT_TYPE_PHYSICAL_DEVICE:
-        return "PHYSICAL_DEVICE";
-    case VK_OBJECT_TYPE_DEVICE:
-        return "DEVICE";
-    case VK_OBJECT_TYPE_QUEUE:
-        return "QUEUE";
-    case VK_OBJECT_TYPE_SEMAPHORE:
-        return "SEMAPHORE";
-    case VK_OBJECT_TYPE_COMMAND_BUFFER:
-        return "COMMAND_BUFFER";
-    case VK_OBJECT_TYPE_FENCE:
-        return "FENCE";
-    case VK_OBJECT_TYPE_DEVICE_MEMORY:
-        return "DEVICE_MEMORY";
-    case VK_OBJECT_TYPE_BUFFER:
-        return "BUFFER";
-    case VK_OBJECT_TYPE_IMAGE:
-        return "IMAGE";
-    case VK_OBJECT_TYPE_EVENT:
-        return "EVENT";
-    case VK_OBJECT_TYPE_QUERY_POOL:
-        return "QUERY_POOL";
-    case VK_OBJECT_TYPE_BUFFER_VIEW:
-        return "BUFFER_VIEW";
-    case VK_OBJECT_TYPE_IMAGE_VIEW:
-        return "IMAGE_VIEW";
-    case VK_OBJECT_TYPE_SHADER_MODULE:
-        return "SHADER_MODULE";
-    case VK_OBJECT_TYPE_PIPELINE_CACHE:
-        return "PIPELINE_CACHE";
-    case VK_OBJECT_TYPE_PIPELINE_LAYOUT:
-        return "PIPELINE_LAYOUT";
-    case VK_OBJECT_TYPE_RENDER_PASS:
-        return "RENDER_PASS";
-    case VK_OBJECT_TYPE_PIPELINE:
-        return "PIPELINE";
-    case VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT:
-        return "DESCRIPTOR_SET_LAYOUT";
-    case VK_OBJECT_TYPE_SAMPLER:
-        return "SAMPLER";
-    case VK_OBJECT_TYPE_DESCRIPTOR_POOL:
-        return "DESCRIPTOR_POOL";
-    case VK_OBJECT_TYPE_DESCRIPTOR_SET:
-        return "DESCRIPTOR_SET";
-    case VK_OBJECT_TYPE_FRAMEBUFFER:
-        return "FRAMEBUFFER";
-    case VK_OBJECT_TYPE_COMMAND_POOL:
-        return "COMMAND_POOL";
-    case VK_OBJECT_TYPE_SWAPCHAIN_KHR:
-        return "SWAPCHAIN_KHR";
-    default:
-        return "UNKNOWN";
-    }
-}
-static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType,
-                                                    const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData)
-{
-    if (messageSeverity < VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
-        return VK_FALSE;
-
-    std::ostringstream oss;
-
-    oss << "\n[Vulkan][" << SeverityToString(messageSeverity) << "] "
-        << "[" << MessageTypeToString(messageType) << "]\n";
-
-    if (pCallbackData->pMessageIdName)
-        oss << "MessageIdName: " << pCallbackData->pMessageIdName << "\n";
-
-    oss << "MessageIdNumber: " << pCallbackData->messageIdNumber << "\n";
-
-    if (pCallbackData->pMessage)
-        oss << "Message: " << pCallbackData->pMessage << "\n";
-
-    if (pCallbackData->objectCount > 0)
-    {
-        oss << "Objects:\n";
-
-        for (uint32_t i = 0; i < pCallbackData->objectCount; ++i)
-        {
-            const auto& object = pCallbackData->pObjects[i];
-
-            oss << "  [" << i << "] "
-                << "type=" << ObjectTypeToString(object.objectType) << ", handle=0x" << std::hex << object.objectHandle << std::dec;
-
-            if (object.pObjectName)
-                oss << ", name=" << object.pObjectName;
-            else
-                oss << ", name=<unnamed>";
-
-            oss << "\n";
-        }
-    }
-
-    if (pCallbackData->queueLabelCount > 0)
-    {
-        oss << "Queue labels:\n";
-
-        for (uint32_t i = 0; i < pCallbackData->queueLabelCount; ++i)
-        {
-            oss << "  [" << i << "] " << pCallbackData->pQueueLabels[i].pLabelName << "\n";
-        }
-    }
-
-    if (pCallbackData->cmdBufLabelCount > 0)
-    {
-        oss << "Command buffer labels:\n";
-
-        for (uint32_t i = 0; i < pCallbackData->cmdBufLabelCount; ++i)
-        {
-            oss << "  [" << i << "] " << pCallbackData->pCmdBufLabels[i].pLabelName << "\n";
-        }
-    }
-
-    DBG_PRINTM(oss.str());
-
-    return VK_FALSE;
-}
-
 namespace vk
 {
-PFN_vkCmdBeginDebugUtilsLabelEXT myVkCmdBeginDebugUtilsLabelEXT = nullptr;
-PFN_vkCmdEndDebugUtilsLabelEXT myVkCmdEndDebugUtilsLabelEXT = nullptr;
-PFN_vkSetDebugUtilsObjectNameEXT SetDebugUtilsObjectNameEXT = nullptr;
-
 struct backend::impl
 {
     impl(bool enableValidation, void* pNativeHandle, Fleur::SRect& framebufferSize, Fleur::Graphics::SFLImageView& fallback, uint32_t maxPointLights,
@@ -344,13 +111,7 @@ struct backend::impl
     VkInstance createInstance(bool enableValidation, const std::vector<const char*>& instanceExtensions, const std::vector<const char*>& validationLayers);
 
     VkDebugUtilsMessengerEXT debugMessenger;
-    void populateDebugMessengerCreateInfo(VkDebugUtilsMessengerCreateInfoEXT& createInfo);
     void setupDebugMessenger();
-    VkResult createDebugUtilsMessenger_EXT(VkInstance instance, const VkDebugUtilsMessengerCreateInfoEXT* pCreateInfo, const VkAllocationCallbacks* pAllocator,
-                                           VkDebugUtilsMessengerEXT* pDebugMessenger);
-    void destroyDebugUtilsMessenger_EXT(VkInstance instance, VkDebugUtilsMessengerEXT debugMessenger, const VkAllocationCallbacks* pAllocator);
-
-    Fleur::SRect m_SurfaceRect;
 
     std::unique_ptr<FVkDevice> m_Device;
     std::unique_ptr<FVkSwapchain> m_Swapchain;
@@ -359,6 +120,8 @@ struct backend::impl
     std::vector<const char*> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME};
 
     // ---------- opaque pipelines ----------
+    // Every FVkPipeline* below is non-owning: the pipelines live in FVkPipelineCache and
+    // are handed out by pointer, so nothing here destroys them.
 
     FVkPipeline* m_OpaquePipeline{nullptr};
     FVkPipeline* createOpaquePipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
@@ -374,21 +137,6 @@ struct backend::impl
     FVkPipeline* createDeferredLightingPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo);
     FVkPipeline* createGraphicsPipeline(const char* shaderKey, Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
                                         const vk::GetPipelineInfo& pipelineInfo, Fleur::Graphics::SFLShaderBytecode pGeometryInfo = {});
-
-    // ---------- shaders ----------
-    VkShaderModule createShaderModule(Fleur::Graphics::SFLShaderBytecode* pShaderInfo);
-
-
-    // ---------- commandBuffer ----------
-    struct SFLCmdBuffer
-    {
-        std::vector<VkCommandBuffer> buffers;
-        std::vector<bool> validation;
-        void invalidate();
-        bool areValid();
-    };
-
-    FVkCommandBuffer m_SkyboxCmd;
 
     struct FrameSceneResources
     {
@@ -445,11 +193,6 @@ struct backend::impl
     std::vector<VkSemaphore> m_RenderFinished;
     std::unique_ptr<FVkCommandPool> m_ImmediateCommandPool;
 
-    const uint32_t K_NODE_TRANSFORMS_CUP = 1023;
-
-    VkMemoryRequirements memRequirements;
-
-
     std::unique_ptr<FVkBuffer> m_VertexBuffer;
     std::unique_ptr<FVkBuffer> m_IndexBuffer;
 
@@ -462,18 +205,6 @@ struct backend::impl
     std::vector<InstancesBatch> m_Batches;
     std::vector<PrimitiveDrawInfo> m_Primitives;
     std::vector<InstanceDrawInfo> m_Instances;
-
-    struct FLFrameDrawItem
-    {
-        uint32_t primitiveIdx{};
-
-        uint32_t instanceCount{};
-
-        uint32_t modelTransformIdx{};
-        uint32_t nodeTransformsStartIdx{};
-
-        Fleur::Vec3 boundingBoxCenter{};
-    };
 
     std::vector<FLFrameDrawItem> m_OpaqueDrawItems;
     std::vector<FLFrameDrawItem> m_TransparentDrawItems;
@@ -497,8 +228,6 @@ struct backend::impl
 
     void uploadTextures(Fleur::Graphics::SFLImageViewInfo* pInfo);
 
-    VkImageView createTextureImageView(VkImage& image, VkFormat format);
-    VkImageView createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags);
     VkSampler createTextureSampler();
     VkSampler createShadowMapSampler();
     void createRenderFinishedSemaphores();
@@ -509,18 +238,17 @@ struct backend::impl
 
     void updateTextureDescriptorSet(VkDescriptorSet& set, uint32_t idx, VkImageView imageView, VkSampler& sampler);
 
-    struct SFLDescriptorSetImage
-    {
-        uint32_t idx;
-        VkImageView view;
-    };
-    std::vector<std::vector<SFLDescriptorSetImage>> m_DescriptorSetImageViewsToUpload;
-
     uint32_t m_FallbackTextureIdx;
     std::unique_ptr<FVkTexture> m_FallbackCubemapTexture;
     void createFallbackTexture(Fleur::Graphics::SFLImageView& pInfo);
 
     std::unique_ptr<FVkMultisampler> m_MultisampledRenderTarget;
+
+    FVkUploadContext uploadContext()
+    {
+        return FVkUploadContext{{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()},
+                                m_ImmediateCommandPool->GetCommandPool(), m_Device->GetGraphicsQueue()};
+    }
 
     void createTexture(Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
                        uint32_t layerCount);
@@ -544,45 +272,6 @@ struct backend::impl
 
     bool m_WindowResizeIsInProgress{false};
 
-    struct FRenderingColorAttachmentDesc
-    {
-        VkImageView imageView = VK_NULL_HANDLE;
-        VkImageLayout imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        VkAttachmentLoadOp loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        VkAttachmentStoreOp storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-
-        VkClearValue clearValue{.color = {{1.0f, 1.0f, 1.0f, 1.0f}}};
-
-        VkResolveModeFlagBits resolveMode = VK_RESOLVE_MODE_NONE;
-        VkImageView resolveImageView = VK_NULL_HANDLE;
-        VkImageLayout resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    };
-
-    struct FRenderingDepthAttachmentDesc
-    {
-        VkImageView imageView = VK_NULL_HANDLE;
-        VkImageLayout imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        VkAttachmentLoadOp loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        VkAttachmentStoreOp storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-
-        VkClearValue clearValue{.depthStencil = {.depth = 1.0f, .stencil = 0}};
-    };
-
-    struct FBeginRenderingDesc
-    {
-        VkRect2D renderArea{};
-
-        uint32_t colorAttachmentCount = 0;
-        const FRenderingColorAttachmentDesc* colorAttachment = nullptr;
-
-        const FRenderingDepthAttachmentDesc* depthAttachment = nullptr;
-
-        uint32_t layerCount = 1;
-        uint32_t viewMask = 0;
-    };
-    void BeginRendering(VkCommandBuffer cmd, const FBeginRenderingDesc& desc);
     void BeginShadowRendering();
     void ExecuteShadowPass();
     void UpdateDirectionalShadowFrustum(const Fleur::Vec3& lightDirection);
@@ -685,127 +374,12 @@ struct backend::impl
     bool m_FloorTextureWasLoaded{false};
     int32_t m_FloorTextureIdx{-1};
 
-    // Cascade shadow mapping
-    template <size_t N>
-    struct CascadeSplits
-    {
-        std::array<float, N> splits;
-        static constexpr float step = 1.0f / N;
-        CascadeSplits()
-            : splits{}
-        {
-            Update(0.1f, 1000.0f, 1.0f, N);
-        }
-
-        void Update(float nearPlane, float farPlane, float lambda, size_t activeCount)
-        {
-            const float safeNear = std::max(nearPlane, 0.001f);
-            const float safeFar = std::max(farPlane, safeNear + 0.001f);
-            activeCount = std::clamp(activeCount, size_t{1}, N);
-            splits.fill(1.0f);
-
-            // Keep the first cascade useful for more than the tiny region
-            // immediately in front of the camera. With a logarithmic split
-            // and a far plane of 1000, the first split would otherwise be
-            // below one world unit.
-            constexpr float minimumFirstCascadeFar = 10.0f;
-            const float firstCascadeFar = std::min(safeFar, std::max(safeNear, minimumFirstCascadeFar));
-
-            for (size_t i = 0; i < activeCount; ++i)
-            {
-                float split = firstCascadeFar;
-                if (activeCount == 1)
-                    split = safeFar;
-                if (activeCount > 1)
-                {
-                    if (i > 0)
-                    {
-                        const float p = static_cast<float>(i) / static_cast<float>(activeCount - 1);
-                        const float logarithmic = firstCascadeFar * std::pow(safeFar / firstCascadeFar, p);
-                        const float uniform = firstCascadeFar + (safeFar - firstCascadeFar) * p;
-                        split = uniform * (1.0f - lambda) + logarithmic * lambda;
-                    }
-                }
-                splits[i] = (split - safeNear) / (safeFar - safeNear);
-            }
-        }
-    };
-    CascadeSplits<kMaxCascadeCount> m_CascadeSplits;
-
-    std::vector<Fleur::Vec4> getFrustumCornersWorldSpace(const Fleur::Mat4& proj, const Fleur::Mat4& view);
-    std::array<Fleur::Vec4, 8> SplitFrustum(const std::vector<Fleur::Vec4>& corners, float splitNear, float splitFar);
-
-    class GBuffer
-    {
-    public:
-        GBuffer(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t width, uint32_t height, VkFormat depthFormat);
-        ~GBuffer();
-
-        VkViewport GetViewport() const
-        {
-            VkViewport viewport{};
-            viewport.x = 0.0f;
-            viewport.y = 0.0f;
-            viewport.width = static_cast<float>(m_Width);
-            viewport.height = static_cast<float>(m_Height);
-            viewport.minDepth = 0.0f;
-            viewport.maxDepth = 1.0f;
-            return viewport;
-        }
-        VkRect2D GetRenderArea() const
-        {
-            VkRect2D renderArea{};
-            renderArea.offset = {0, 0};
-            renderArea.extent = {m_Width, m_Height};
-            return renderArea;
-        }
-        const FVkTexture& GetPositionTexture() const
-        {
-            return position;
-        }
-        const FVkTexture& GetNormalTexture() const
-        {
-            return normal;
-        }
-        const FVkTexture& GetAlbedoTexture() const
-        {
-            return albedo;
-        }
-        VkImageLayout GetColorLayout() const
-        {
-            return m_ColorLayout;
-        }
-        void SetColorLayout(VkImageLayout layout)
-        {
-            m_ColorLayout = layout;
-        }
-        const FVkTexture& GetDepthTexture() const
-        {
-            return depth;
-        }
-
-    private:
-        VkDevice m_Device;
-        VkPhysicalDevice m_PhysicalDevice;
-        FVkMemoryTracker& m_MemoryTracker;
-
-        uint32_t m_Width;
-        uint32_t m_Height;
-
-        FVkTexture position;
-        FVkTexture normal;
-        FVkTexture albedo;  // Color + Specular
-        FVkTexture depth;
-        VkImageLayout m_ColorLayout{VK_IMAGE_LAYOUT_UNDEFINED};
-
-
-        void createTexture(FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect);
-    };
+    Fleur::ShadowMath::CascadeSplits<kMaxCascadeCount> m_CascadeSplits;
 
     FVkPipeline* m_GBufferPipeline{nullptr};
     FVkPipeline* m_DeferredLightingPipeline{nullptr};
     VkDescriptorSet m_GBufferLightingDescriptorSet{VK_NULL_HANDLE};
-    std::unique_ptr<GBuffer> m_GBuffer;
+    std::unique_ptr<FVkGBuffer> m_GBuffer;
     void ExecuteGBufferPass();
     void ExecuteLightingPass();
 };

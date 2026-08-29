@@ -4,6 +4,70 @@
 
 #include "FVkMemoryTracker.h"
 
+// Device handles a texture needs in order to allocate. Non-owning: the caller keeps
+// the device and the tracker alive for as long as the texture exists.
+struct FVkTextureContext
+{
+    VkDevice device{VK_NULL_HANDLE};
+    VkPhysicalDevice physicalDevice{VK_NULL_HANDLE};
+    FVkMemoryTracker* memoryTracker{nullptr};
+};
+
+// Everything vkCreateImage needs, in engine terms. Build one with a named constructor
+// below, then adjust the single field where a call site genuinely differs — the
+// difference stays visible at the call site instead of hiding in a wall of assignments.
+struct FVkTextureDesc
+{
+    VkExtent3D extent{0, 0, 1};
+    VkFormat format{VK_FORMAT_UNDEFINED};
+    VkImageAspectFlags aspect{VK_IMAGE_ASPECT_COLOR_BIT};
+    VkImageUsageFlags usage{0};
+    VkImageType imageType{VK_IMAGE_TYPE_2D};
+    VkImageCreateFlags flags{0};
+    uint32_t mipLevels{1};
+    uint32_t layerCount{1};
+    VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
+    FVkAllocationCategory category{FVkAllocationCategory::Texture};
+
+    // Sampled image filled from CPU data. layerCount == 6 makes it cube-compatible;
+    // mipLevels > 1 adds TRANSFER_SRC, which the blit-based mip generation needs.
+    static FVkTextureDesc Sampled(VkExtent2D extent, VkFormat format, uint32_t mipLevels = 1, uint32_t layerCount = 1);
+
+    // Colour attachment that a later pass samples — the G-buffer targets.
+    static FVkTextureDesc ColorTarget(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool sampled = true);
+
+    // Colour attachment that never leaves the pass: no SAMPLED, tagged transient so the
+    // driver may back it lazily. Used for the MSAA target.
+    static FVkTextureDesc TransientColorTarget(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples);
+
+    // Depth attachment. layerCount > 1 gives a depth array (shadow cascades); a cube needs
+    // VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT set on `flags` by the caller, because a 6-layer
+    // array is not necessarily a cube. Aspect follows the format, so it picks up stencil
+    // when the chosen depth format carries one — override `aspect` for a depth-only view.
+    static FVkTextureDesc DepthTarget(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool sampled = false,
+                                      uint32_t layerCount = 1);
+
+    // 3D lookup volume filled from CPU data.
+    static FVkTextureDesc Volume(VkExtent3D extent, VkFormat format);
+};
+
+class FVkTexture;
+
+// The one-shot transfer plumbing an upload needs on top of FVkTextureContext. Kept as a
+// separate struct because render targets never upload and should not have to carry a queue.
+struct FVkUploadContext
+{
+    FVkTextureContext resources{};
+    VkCommandPool commandPool{VK_NULL_HANDLE};
+    VkQueue queue{VK_NULL_HANDLE};
+};
+
+// Creates `texture` from `desc`, pushes `dataSize` bytes through a staging buffer, generates
+// mips when desc.mipLevels > 1, and creates the default view. Layers are fed from consecutive
+// dataSize / desc.layerCount slices, so `desc` is the only thing that decides the layer count.
+// Returns false if the image allocation failed; leaves the image in SHADER_READ_ONLY_OPTIMAL.
+bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize);
+
 class FVkTexture
 {
 public:
@@ -15,8 +79,12 @@ public:
     FVkTexture(FVkTexture&& other) noexcept;
     FVkTexture& operator=(FVkTexture&& other) noexcept;
 
-    VkImage CreateImage(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, FVkAllocationCategory category,
-                        VkImageCreateInfo& createInfo, VkMemoryPropertyFlags properties, VkImageAspectFlags aspect);
+    // Creates the image and binds device-local memory to it. Returns VK_NULL_HANDLE if
+    // the allocation failed. Does not create a view — call CreateImageView after.
+    VkImage Create(const FVkTextureContext& context, const FVkTextureDesc& desc);
+
+    // View type is derived from the desc: cube when cube-compatible, 3D for a volume,
+    // plain 2D otherwise.
     VkImageView CreateImageView();
     VkImageView CreateImageView(VkImageViewType viewType, uint32_t layerCount);
 
@@ -29,6 +97,10 @@ public:
     inline VkImage GetImage() const
     {
         return m_Image;
+    }
+    inline VkFormat GetFormat() const
+    {
+        return m_Format;
     }
 
 private:
@@ -45,7 +117,7 @@ private:
 
     uint32_t m_Mipmaps;
 
-    VkImageCreateFlags m_ImageFlags;
+    VkImageCreateFlags m_ImageFlags{0};
 
     void moveFrom(FVkTexture&& other) noexcept;
 };
