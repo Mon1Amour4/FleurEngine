@@ -364,7 +364,7 @@ vk::backend::impl::impl(bool enableValidation,
                                   FindDepthFormat(m_Device->GetPhysicalDevice()));
 
     m_GBuffer = std::make_unique<FVkGBuffer>(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), swapchainExtent.width,
-                                          swapchainExtent.height, FindDepthFormat(m_Device->GetPhysicalDevice()));
+                                             swapchainExtent.height);
 }
 
 vk::backend::impl::~impl()

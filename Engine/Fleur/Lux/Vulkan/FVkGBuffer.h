@@ -7,13 +7,11 @@
 #include "FVkMemoryTracker.h"
 #include "FVkTexture.h"
 
-// The deferred pass writes position/normal/albedo here and the lighting pass samples them
-// back. The depth target is created but the pass currently uses the renderer's own depth
-// attachment instead.
+// The deferred pass writes position/normal/albedo here and the lighting pass samples them back.
 class FVkGBuffer
 {
 public:
-    FVkGBuffer(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t width, uint32_t height, VkFormat depthFormat);
+    FVkGBuffer(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t width, uint32_t height);
     ~FVkGBuffer();
 
     FVkGBuffer(const FVkGBuffer&) = delete;
@@ -57,11 +55,6 @@ public:
     // descriptor set that samples the G-buffer has to be written again afterwards.
     void Resize(uint32_t width, uint32_t height);
 
-    const FVkTexture& GetDepthTexture() const
-    {
-        return depth;
-    }
-
 private:
     VkDevice m_Device;
     VkPhysicalDevice m_PhysicalDevice;
@@ -73,7 +66,6 @@ private:
     FVkTexture position;
     FVkTexture normal;
     FVkTexture albedo;  // Color + Specular
-    FVkTexture depth;
 
-    void createTexture(FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect);
+    void createTexture(FVkTexture& texture, VkFormat format);
 };
