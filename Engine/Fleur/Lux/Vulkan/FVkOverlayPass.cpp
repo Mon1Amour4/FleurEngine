@@ -11,6 +11,7 @@ void FVkOverlayPass::Create(const FVkDevice* device, const FVkSwapchain* swapcha
                             uint32_t shadowMapTextureSlot, VkSampleCountFlagBits sampleCount, VkFormat depthFormat, uint32_t framesInFlight)
 {
     m_Device = device->GetLogicalDevice();
+    m_DescriptorCapabilities = device->GetDescriptorCapabilities();
     m_PhysicalDevice = device->GetPhysicalDevice();
     m_TexturesDescriptorSet = texturesDescriptorSet;
     m_ShadowMapTextureSlot = shadowMapTextureSlot;
@@ -52,7 +53,7 @@ void FVkOverlayPass::SetShader(vk::FVkShader* overlayShader)
     pipelineInfo.depthFormat = m_DepthFormat;
 
     m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, *m_Shader);
+    m_PipelineLayout->Init(m_Device, *m_Shader, m_DescriptorCapabilities);
     m_Pipeline = &m_PipelineCache.Get(*m_Shader, pipelineInfo, m_PipelineLayout);
     assert(m_Pipeline);
 }

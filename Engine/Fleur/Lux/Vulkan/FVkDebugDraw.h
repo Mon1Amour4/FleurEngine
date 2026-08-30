@@ -80,6 +80,7 @@ private:
     void createPipelines();
 
     VkDevice m_Device{nullptr};
+    FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkPhysicalDevice m_PhysicalDevice{nullptr};
 
     vk::FVkShader* m_PrimitivesShader{nullptr};

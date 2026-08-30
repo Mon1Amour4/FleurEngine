@@ -25,7 +25,8 @@ PointLightShadowMap::~PointLightShadowMap()
     m_PipelineLayout.reset();
 }
 
-void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t resolution, VkFormat depthFormat)
+void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t resolution, VkFormat depthFormat,
+                                 const FVkDescriptorCapabilities& capabilities)
 {
     Destroy();
 
@@ -37,6 +38,7 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
 
     m_Device = device;
     m_PhysicalDevice = physicalDevice;
+    m_DescriptorCapabilities = capabilities;
     m_Extent = {resolution, resolution};
     m_DepthFormat = depthFormat;
     m_ImagesInitialized = false;
@@ -183,7 +185,7 @@ void PointLightShadowMap::CreatePipeline(vk::FVkShader& shader)
     pipelineInfo.depthFormat = m_DepthFormat;
 
     m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, shader);
+    m_PipelineLayout->Init(m_Device, shader, m_DescriptorCapabilities);
     createDescriptorSet();
     m_Pipeline = &m_PipelineCache.Get(shader, pipelineInfo, m_PipelineLayout);
 }

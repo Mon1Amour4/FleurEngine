@@ -36,7 +36,10 @@ VkDescriptorPool vk::abstraction::DescriptorAllocator::create_pool(VkDevice devi
 
     VkDescriptorPoolCreateInfo pool_info = {};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool_info.flags = 0;
+    // A set layout that carries UPDATE_AFTER_BIND can only be allocated from a pool that
+    // also declares it, and the layouts here come from shader reflection — so any of them
+    // may turn out to need it.
+    pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     pool_info.maxSets = setCount;
     pool_info.poolSizeCount = (uint32_t)poolSizes.size();
     pool_info.pPoolSizes = poolSizes.data();

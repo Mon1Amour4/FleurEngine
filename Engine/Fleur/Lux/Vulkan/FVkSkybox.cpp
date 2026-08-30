@@ -87,6 +87,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
                        VkSampleCountFlagBits sampleCount, VkFormat depthFormat)
 {
     m_Device = device->GetLogicalDevice();
+    m_DescriptorCapabilities = device->GetDescriptorCapabilities();
     m_PhysicalDevice = device->GetPhysicalDevice();
     m_SkyboxShader = skyboxShader;
     m_ColorFormat = swapchain->GetImageFormat();
@@ -113,7 +114,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
     pipelineInfo.depthFormat = m_DepthFormat;
 
     m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, *m_SkyboxShader);
+    m_PipelineLayout->Init(m_Device, *m_SkyboxShader, m_DescriptorCapabilities);
     m_Pipeline = &m_PipelineCache.Get(*m_SkyboxShader, pipelineInfo, m_PipelineLayout);
     // 3. Descriptor pool
     createSkyboxDescriptorPool();

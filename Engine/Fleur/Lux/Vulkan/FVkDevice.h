@@ -38,6 +38,23 @@ struct FleurQueueFamilies
 
 };
 
+// What the device was actually created with, as opposed to what it merely supports.
+// Enabling a descriptor indexing feature is what makes UPDATE_AFTER_BIND legal for that
+// descriptor type, so the pipeline layout has to ask here before setting the flag.
+struct FVkDescriptorCapabilities
+{
+    uint32_t maxBoundDescriptorSets{4};
+
+    bool uniformBufferUpdateAfterBind{false};
+    bool storageBufferUpdateAfterBind{false};
+    bool sampledImageUpdateAfterBind{false};
+    bool storageImageUpdateAfterBind{false};
+    bool uniformTexelBufferUpdateAfterBind{false};
+    bool storageTexelBufferUpdateAfterBind{false};
+
+    bool SupportsUpdateAfterBind(VkDescriptorType type) const;
+};
+
 struct SDeviceInfo
 {
     VkQueueFlagBits neededQueueFamilyFlags;
@@ -106,6 +123,11 @@ public:
         return const_cast<FVkMemoryTracker&>(m_MemoryTracker);
     }
 
+    inline const FVkDescriptorCapabilities& GetDescriptorCapabilities() const
+    {
+        return m_DescriptorCapabilities;
+    }
+
 private:
     static bool IsDeviceSuitable(VkPhysicalDevice physicalDevice, SDeviceInfo& deviceInfo);
     static FleurQueueFamilies FindGraphicsQueueFamily(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
@@ -116,6 +138,7 @@ private:
 
     VkDevice m_Device;
     VkPhysicalDevice m_PhysicalDevice;
+    FVkDescriptorCapabilities m_DescriptorCapabilities;
     bool m_SwapchainSupport;
 
     FleurQueueFamilies m_QueueFamilies;

@@ -80,6 +80,7 @@ private:
 
     bool m_Initialized{false};
     VkDevice m_Device{nullptr};
+    FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkPhysicalDevice m_PhysicalDevice{nullptr};
 
     vk::FVkShader* m_Shader{nullptr};

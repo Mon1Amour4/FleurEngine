@@ -1,7 +1,10 @@
 #include "FVkPipelineLayout.h"
 
+#include <Fleur/Log.h>
+
 #include <algorithm>
 #include <cassert>
+#include <stdexcept>
 
 FVkPipelineLayout::~FVkPipelineLayout()
 {
@@ -27,21 +30,24 @@ void FVkPipelineLayout::Destroy()
     m_Device = VK_NULL_HANDLE;
 }
 
-VkDescriptorSetLayout FVkPipelineLayout::CreateDescriptorSetLayout(const std::vector<VkDescriptorSetLayoutBinding>& bindings, bool updateAfterBind) const
+VkDescriptorSetLayout FVkPipelineLayout::CreateDescriptorSetLayout(const std::vector<VkDescriptorSetLayoutBinding>& bindings,
+                                                                   const std::vector<VkDescriptorBindingFlags>& bindingFlags) const
 {
-    std::vector<VkDescriptorBindingFlags> bindingFlags;
+    assert(bindingFlags.size() == bindings.size());
+
+    // The pool flag is required as soon as a single binding is update-after-bind, and
+    // forbidden to differ from the per-binding flags, so it follows them.
+    const bool anyUpdateAfterBind =
+        std::any_of(bindingFlags.begin(), bindingFlags.end(), [](VkDescriptorBindingFlags f) { return (f & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) != 0; });
+
     VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
-    if (updateAfterBind && !bindings.empty())
-    {
-        bindingFlags.assign(bindings.size(), VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT);
-        bindingFlagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
-        bindingFlagsInfo.pBindingFlags = bindingFlags.data();
-    }
+    bindingFlagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
+    bindingFlagsInfo.pBindingFlags = bindingFlags.empty() ? nullptr : bindingFlags.data();
 
     VkDescriptorSetLayoutCreateInfo createInfo{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .pNext = (updateAfterBind && !bindings.empty()) ? &bindingFlagsInfo : nullptr,
-        .flags = updateAfterBind ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT : VkDescriptorSetLayoutCreateFlags{0},
+        .pNext = bindings.empty() ? nullptr : &bindingFlagsInfo,
+        .flags = anyUpdateAfterBind ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT : VkDescriptorSetLayoutCreateFlags{0},
         .bindingCount = static_cast<uint32_t>(bindings.size()),
         .pBindings = bindings.empty() ? nullptr : bindings.data(),
     };
@@ -103,7 +109,7 @@ std::vector<VkPushConstantRange> FVkPipelineLayout::NormalizePushConstants(const
     return normalized;
 }
 
-void FVkPipelineLayout::Init(VkDevice device, const vk::FVkShader& shader)
+void FVkPipelineLayout::Init(VkDevice device, const vk::FVkShader& shader, const FVkDescriptorCapabilities& capabilities)
 {
     Destroy();
     if (device == VK_NULL_HANDLE)
@@ -116,11 +122,27 @@ void FVkPipelineLayout::Init(VkDevice device, const vk::FVkShader& shader)
     bool hasBindings = false;
     for (const auto& binding : reflection.descriptorBindings)
     {
+        if (binding.descriptorType == VK_DESCRIPTOR_TYPE_MAX_ENUM)
+        {
+            FL_CORE_ERROR("[Vulkan] Shader declares a descriptor type this backend cannot map, at set={}, binding={}", binding.set, binding.binding);
+            throw std::runtime_error("FVkPipelineLayout: unmappable descriptor type");
+        }
+
         maxSet = std::max(maxSet, binding.set);
         hasBindings = true;
     }
 
-    m_SetLayouts.resize(hasBindings ? maxSet + 1 : 0, VK_NULL_HANDLE);
+    // A shader picking a high set number silently costs every slot below it, and the
+    // guaranteed minimum is only four. Say so here rather than through a driver error.
+    const uint32_t setCount = hasBindings ? maxSet + 1 : 0;
+    if (setCount > capabilities.maxBoundDescriptorSets)
+    {
+        FL_CORE_ERROR("[Vulkan] Shader needs {} descriptor sets, device allows {}. Highest set index used is {}.", setCount,
+                      capabilities.maxBoundDescriptorSets, maxSet);
+        throw std::runtime_error("FVkPipelineLayout: too many descriptor sets");
+    }
+
+    m_SetLayouts.resize(setCount, VK_NULL_HANDLE);
     for (uint32_t set = 0; set < m_SetLayouts.size(); ++set)
     {
         std::vector<VkDescriptorSetLayoutBinding> bindings;
@@ -138,9 +160,32 @@ void FVkPipelineLayout::Init(VkDevice device, const vk::FVkShader& shader)
             });
         }
 
+        if (bindings.empty())
+            FL_CORE_WARN("[Vulkan] Descriptor set {} is empty — a shader skipped it while using a higher set number", set);
+
         std::sort(bindings.begin(), bindings.end(), [](const auto& lhs, const auto& rhs) { return lhs.binding < rhs.binding; });
-        const bool updateAfterBind = std::any_of(bindings.begin(), bindings.end(), [](const auto& binding) { return binding.descriptorCount > 1; });
-        m_SetLayouts[set] = CreateDescriptorSetLayout(bindings, updateAfterBind);
+
+        // An array binding is the bindless case: its descriptors get rewritten while the
+        // set may still be bound. Only the array gets the flag, and only if the device was
+        // created with the feature for that descriptor type.
+        std::vector<VkDescriptorBindingFlags> bindingFlags(bindings.size(), 0);
+        for (size_t i = 0; i < bindings.size(); ++i)
+        {
+            if (bindings[i].descriptorCount <= 1)
+                continue;
+
+            if (!capabilities.SupportsUpdateAfterBind(bindings[i].descriptorType))
+            {
+                FL_CORE_WARN("[Vulkan] set={} binding={} is an array of {} descriptors, but update-after-bind is not enabled for its type. "
+                             "Rewriting it while bound will be invalid.",
+                             set, bindings[i].binding, bindings[i].descriptorCount);
+                continue;
+            }
+
+            bindingFlags[i] = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+        }
+
+        m_SetLayouts[set] = CreateDescriptorSetLayout(bindings, bindingFlags);
     }
 
     const std::vector<VkPushConstantRange> pushConstants = NormalizePushConstants(reflection.pushConstants);

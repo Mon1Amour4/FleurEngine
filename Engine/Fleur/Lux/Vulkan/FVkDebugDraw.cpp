@@ -18,6 +18,7 @@ void FVkDebugDraw::Create(const FVkDevice* device, const FVkSwapchain* swapchain
                           VkFormat depthFormat, uint32_t framesInFlight)
 {
     m_Device = device->GetLogicalDevice();
+    m_DescriptorCapabilities = device->GetDescriptorCapabilities();
     m_PhysicalDevice = device->GetPhysicalDevice();
     m_PrimitivesShader = primitivesShader;
     m_GeometryShader = geometryShader;
@@ -80,7 +81,7 @@ void FVkDebugDraw::createPipelines()
         linePipelineInfo.depthFormat = m_DepthFormat;
 
         m_PrimitivesPipelineLayout = std::make_shared<FVkPipelineLayout>();
-        m_PrimitivesPipelineLayout->Init(m_Device, *m_PrimitivesShader);
+        m_PrimitivesPipelineLayout->Init(m_Device, *m_PrimitivesShader, m_DescriptorCapabilities);
         m_LinePipeline = &m_PipelineCache.Get(*m_PrimitivesShader, linePipelineInfo, m_PrimitivesPipelineLayout);
         assert(m_LinePipeline);
 
@@ -119,7 +120,7 @@ void FVkDebugDraw::createPipelines()
         quadPipelineInfo.depthFormat = m_DepthFormat;
 
         m_GeometryPipelineLayout = std::make_shared<FVkPipelineLayout>();
-        m_GeometryPipelineLayout->Init(m_Device, *m_GeometryShader);
+        m_GeometryPipelineLayout->Init(m_Device, *m_GeometryShader, m_DescriptorCapabilities);
         m_QuadPipeline = &m_PipelineCache.Get(*m_GeometryShader, quadPipelineInfo, m_GeometryPipelineLayout);
         assert(m_QuadPipeline);
     }

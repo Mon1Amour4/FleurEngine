@@ -31,7 +31,8 @@ public:
     PointLightShadowMap(const PointLightShadowMap&) = delete;
     PointLightShadowMap& operator=(const PointLightShadowMap&) = delete;
 
-    void Create(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t resolution, VkFormat depthFormat);
+    void Create(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t resolution, VkFormat depthFormat,
+                const FVkDescriptorCapabilities& capabilities);
     void CreatePipeline(vk::FVkShader& shader);
     void Begin(FVkCommandBuffer& commandBuffer, uint32_t lightIndex);
     void End(FVkCommandBuffer& commandBuffer);
@@ -83,6 +84,7 @@ private:
     uint32_t m_TextureCount{0};
     VkDevice m_Device{VK_NULL_HANDLE};
     VkPhysicalDevice m_PhysicalDevice{VK_NULL_HANDLE};
+    FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkExtent2D m_Extent{0, 0};
     VkFormat m_DepthFormat{VK_FORMAT_UNDEFINED};
 

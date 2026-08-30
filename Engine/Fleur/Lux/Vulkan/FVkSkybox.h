@@ -45,6 +45,7 @@ private:
     void updateSkyboxDescriptorSet(VkImageView imageView);
 
     VkDevice m_Device;
+    FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkPhysicalDevice m_PhysicalDevice;
     FVkPipeline* m_Pipeline{nullptr}; // borrowed from m_PipelineCache
     std::shared_ptr<FVkPipelineLayout> m_PipelineLayout;

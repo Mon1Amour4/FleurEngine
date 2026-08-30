@@ -38,6 +38,7 @@ private:
     };
 
     VkDevice m_Device{VK_NULL_HANDLE};
+    FVkDescriptorCapabilities m_DescriptorCapabilities{};
     FVkPipeline* m_Pipeline{nullptr}; // borrowed from m_PipelineCache
     std::shared_ptr<FVkPipelineLayout> m_PipelineLayout;
     FVkPipelineCache m_PipelineCache;

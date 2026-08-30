@@ -11,6 +11,32 @@
 
 #include "VkHelper.h"
 
+bool FVkDescriptorCapabilities::SupportsUpdateAfterBind(VkDescriptorType type) const
+{
+    switch (type)
+    {
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+        return uniformBufferUpdateAfterBind;
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+        return storageBufferUpdateAfterBind;
+    case VK_DESCRIPTOR_TYPE_SAMPLER:
+    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+        return sampledImageUpdateAfterBind;
+    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+        return storageImageUpdateAfterBind;
+    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+        return uniformTexelBufferUpdateAfterBind;
+    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+        return storageTexelBufferUpdateAfterBind;
+    default:
+        // Input attachments can never be update-after-bind; anything unlisted is unknown.
+        return false;
+    }
+}
+
 FVkDevice::FVkDevice(VkPhysicalDevice physicalDevice, FleurQueueFamilies graphicsQueueFamily)
     : m_PhysicalDevice(physicalDevice)
     , m_QueueFamilies(graphicsQueueFamily)
@@ -89,6 +115,21 @@ VkDevice FVkDevice::CreateLogicalDevice(std::vector<const char*>& deivceExtensio
                                         .pEnabledFeatures = &deviceFeatures};
 
     VK_CHECK(vkCreateDevice(m_PhysicalDevice, &deviceCreateInfo, nullptr, &m_Device));
+
+    // Record what was enabled, not what the device supports: UPDATE_AFTER_BIND is only
+    // legal for a descriptor type whose feature was switched on in the call above.
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(m_PhysicalDevice, &properties);
+    m_DescriptorCapabilities.maxBoundDescriptorSets = properties.limits.maxBoundDescriptorSets;
+    m_DescriptorCapabilities.uniformBufferUpdateAfterBind = indexing.descriptorBindingUniformBufferUpdateAfterBind == VK_TRUE;
+    m_DescriptorCapabilities.storageBufferUpdateAfterBind = indexing.descriptorBindingStorageBufferUpdateAfterBind == VK_TRUE;
+    m_DescriptorCapabilities.sampledImageUpdateAfterBind = indexing.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE;
+    m_DescriptorCapabilities.storageImageUpdateAfterBind = indexing.descriptorBindingStorageImageUpdateAfterBind == VK_TRUE;
+    m_DescriptorCapabilities.uniformTexelBufferUpdateAfterBind = indexing.descriptorBindingUniformTexelBufferUpdateAfterBind == VK_TRUE;
+    m_DescriptorCapabilities.storageTexelBufferUpdateAfterBind = indexing.descriptorBindingStorageTexelBufferUpdateAfterBind == VK_TRUE;
+
+    FL_CORE_INFO("[Vulkan] maxBoundDescriptorSets = {} (the spec guarantees only 4)", m_DescriptorCapabilities.maxBoundDescriptorSets);
+
     m_MemoryTracker.Init(m_PhysicalDevice, m_Device);
     vkGetDeviceQueue(m_Device, m_QueueFamilies.m_GraphicsFamily.m_Idx, 0, &m_GraphicsQueue);
     vkGetDeviceQueue(m_Device, m_QueueFamilies.m_PresentFamily.m_Idx, 1, &m_PresentQueue);

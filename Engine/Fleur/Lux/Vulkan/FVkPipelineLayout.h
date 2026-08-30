@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "FVkDevice.h"
 #include "FVkShader.h"
 
 class FVkPipelineLayout
@@ -15,7 +16,10 @@ public:
     FVkPipelineLayout(const FVkPipelineLayout&) = delete;
     FVkPipelineLayout& operator=(const FVkPipelineLayout&) = delete;
 
-    void Init(VkDevice device, const vk::FVkShader& shader);
+    // Builds the set layouts from the shader's reflection. `capabilities` decides which
+    // bindings may carry UPDATE_AFTER_BIND — that depends on features the device was
+    // created with, which reflection cannot know.
+    void Init(VkDevice device, const vk::FVkShader& shader, const FVkDescriptorCapabilities& capabilities);
     void Destroy();
 
     VkPipelineLayout Get() const
@@ -35,7 +39,8 @@ public:
 
 private:
     static std::vector<VkPushConstantRange> NormalizePushConstants(const std::vector<VkPushConstantRange>& ranges);
-    VkDescriptorSetLayout CreateDescriptorSetLayout(const std::vector<VkDescriptorSetLayoutBinding>& bindings, bool updateAfterBind) const;
+    VkDescriptorSetLayout CreateDescriptorSetLayout(const std::vector<VkDescriptorSetLayoutBinding>& bindings,
+                                                    const std::vector<VkDescriptorBindingFlags>& bindingFlags) const;
 
     VkDevice m_Device{VK_NULL_HANDLE};
     VkPipelineLayout m_PipelineLayout{VK_NULL_HANDLE};

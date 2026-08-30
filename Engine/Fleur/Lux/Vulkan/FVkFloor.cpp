@@ -8,6 +8,7 @@ void FVkFloor::Create(const FVkDevice* device, const FVkSwapchain* swapchain, vk
                       VkSampleCountFlagBits sampleCount, VkFormat depthFormat)
 {
     m_Device = device->GetLogicalDevice();
+    m_DescriptorCapabilities = device->GetDescriptorCapabilities();
     m_Shader = shader;
     const VkExtent2D extent = swapchain->GetSwapchainExtent();
     m_Viewport = {0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
@@ -24,7 +25,7 @@ void FVkFloor::Create(const FVkDevice* device, const FVkSwapchain* swapchain, vk
     pipelineInfo.depthFormat = depthFormat;
 
     m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, *m_Shader);
+    m_PipelineLayout->Init(m_Device, *m_Shader, m_DescriptorCapabilities);
     m_Pipeline = &m_PipelineCache.Get(*m_Shader, pipelineInfo, m_PipelineLayout);
 
     SetFloor(textureView, height);

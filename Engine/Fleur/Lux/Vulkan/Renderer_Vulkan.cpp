@@ -361,7 +361,7 @@ vk::backend::impl::impl(bool enableValidation,
                                     m_ImmediateCommandPool->GetCommandPool(), m_Device->GetGraphicsQueue(), 3);
 
     m_PointLightShadowMaps.Create(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), kPointLightShadowMapResolution,
-                                  FindDepthFormat(m_Device->GetPhysicalDevice()));
+                                  FindDepthFormat(m_Device->GetPhysicalDevice()), m_Device->GetDescriptorCapabilities());
 
     m_GBuffer = std::make_unique<FVkGBuffer>(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), swapchainExtent.width,
                                              swapchainExtent.height);
@@ -596,7 +596,7 @@ FVkPipeline* vk::backend::impl::createGraphicsPipeline(const char* shaderKey, Fl
     if (!reflectedLayout)
     {
         reflectedLayout = std::make_shared<FVkPipelineLayout>();
-        reflectedLayout->Init(m_Device->GetLogicalDevice(), shader);
+        reflectedLayout->Init(m_Device->GetLogicalDevice(), shader, m_Device->GetDescriptorCapabilities());
     }
 
     if (std::string_view(shaderKey) == "opaque")
