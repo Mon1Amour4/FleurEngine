@@ -162,12 +162,13 @@ struct backend::impl
     VkDescriptorSet m_ShadowMapOffsetDescriptorSet{VK_NULL_HANDLE};
     VkDescriptorSet m_OverlayShadowMapDescriptorSet{VK_NULL_HANDLE};
 
-    // Non-owning, like the FVkPipeline* above: these point at the layout member of the
-    // program they were reflected from.
-    const FVkPipelineLayout* m_OpaquePipelineLayout{nullptr};
-    const FVkPipelineLayout* m_ShadowPipelineLayout{nullptr};
-    const FVkPipelineLayout* m_GBufferPipelineLayout{nullptr};
-    const FVkPipelineLayout* m_DeferredLightingPipelineLayout{nullptr};
+    // Non-owning, like the FVkPipeline* above: the programs live in m_ShaderPrograms. Each
+    // pass keeps its program rather than just the layout, so the layout is always reached
+    // through the shader it was reflected from.
+    FVkShaderProgram* m_OpaqueProgram{nullptr};
+    FVkShaderProgram* m_ShadowProgram{nullptr};
+    FVkShaderProgram* m_GBufferProgram{nullptr};
+    FVkShaderProgram* m_DeferredLightingProgram{nullptr};
     vk::abstraction::DescriptorAllocator m_GBufferMaterialDescriptors;
     bool m_GBufferMaterialDescriptorsInitialized{false};
     struct Frame
