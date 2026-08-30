@@ -7,30 +7,13 @@
 
 layout(push_constant) uniform DrawPushConstants
 {
-    vec4 baseColorFactor;
+    SFLDrawPushConstants draw;
+};
 
-    // x = node transform start index
-    // y = model transform index
-    // z = unused
-    // w = point light count
-    uvec4 drawIndices;
-
-    // x = alpha cutoff
-    // y = directional shadow sampling mode
-    // z = point light shadow sampling mode
-    // w = normal mapping enabled (temporary F4 debug toggle)
-    vec4 materialParams;
-
-    // x = albedo texture index
-    // y = normal map texture index
-    // zw = unused
-    uvec4 textureIndices;
-} draw;
-
-layout(location = 0) in vec2 fragTexCoord;
+layout(location = 0) in vec2 texCoord;
 layout(location = 1) in vec3 worldSpaceNormal;
-layout(location = 2) in vec3 worldSpaceVertex;
-layout(location = 3) in vec3 cameraForward;
+layout(location = 2) in vec3 worldSpacePosition;
+layout(location = 3) in vec3 toEye;
 layout(location = 4) in vec4 worldSpaceTangent;
 layout(set = 0, binding = 0) uniform SceneData
 {
@@ -68,17 +51,17 @@ void main()
 {
     // Reconstruct camera depth per fragment to avoid interpolation errors at
     // cascade boundaries.
-    float fragmentCameraDepth = -(scene.view * vec4(worldSpaceVertex, 1.0)).z;
+    float fragmentCameraDepth = -(scene.view * vec4(worldSpacePosition, 1.0)).z;
 
-    vec3 V = normalize(cameraForward);
+    vec3 V = normalize(toEye);
     // Directional light is stored as the ray direction, so shading needs the opposite vector.
     vec3 L = normalize(-scene.directionalLightDirectionAndIntensity.xyz);
     float directionalIntensity = scene.directionalLightDirectionAndIntensity.w;
     // TEMP_DEBUG_NORMAL_MAP_SPECULAR: wider highlight for normal-map inspection.
     float shininess = 64;
 
-    vec4 albedo = texture(texSampler[draw.textureIndices.x], fragTexCoord) * draw.baseColorFactor;
-    if (albedo.a < draw.materialParams.x)
+    vec4 albedo = texture(texSampler[draw.albedoTextureIndex], texCoord) * draw.baseColorFactor;
+    if (albedo.a < draw.alphaCutoff)
     {
         discard;
     }
@@ -88,9 +71,9 @@ void main()
 
     // textureIndices.y is UINT_MAX when the material has no normal texture.
     // Keep the sentinel out of the nonuniform sampler array indexing operation.
-    if (draw.materialParams.w > 0.5 && draw.textureIndices.y != 0xffffffffu)
+    if (draw.normalMappingEnabled > 0.5 && draw.normalTextureIndex != 0xffffffffu)
     {
-        vec3 tangentNormal = texture(texSampler[draw.textureIndices.y], fragTexCoord).rgb;
+        vec3 tangentNormal = texture(texSampler[draw.normalTextureIndex], texCoord).rgb;
         tangentNormal = normalize(tangentNormal * 2.0 - 1.0);
 
         vec3 N = geometricNormal;
@@ -116,9 +99,9 @@ void main()
     vec4 directionalSpecular = vec4(1.0) * pow(NdotH, shininess);
 
     vec3 pointLightsColor = vec3(0.0);
-    for (int i = 0; i < draw.drawIndices.w; i++)
+    for (int i = 0; i < draw.pointLightCount; i++)
     {
-        vec3 lightVector = pointLights.lights[i].pos - worldSpaceVertex;
+        vec3 lightVector = pointLights.lights[i].pos - worldSpacePosition;
         float lightDistance = length(lightVector);
 
         if (lightDistance <= pointLights.lights[i].radius)
@@ -137,7 +120,7 @@ void main()
             }
 
             vec3 pointSpecular = vec3(pow(pointLightNdotH, shininess));
-            float pointLightVisibility = 1.0 - PointLightShadowCalculation(i, worldSpaceVertex);
+            float pointLightVisibility = 1.0 - PointLightShadowCalculation(i, worldSpacePosition);
 
             pointLightsColor += (pointDiffuse + pointSpecular) *
                                 pointLights.lights[i].color *
@@ -145,7 +128,7 @@ void main()
                                 attenuation * pointLightVisibility;
         }
     }
-    float directionalVisibility = 1 - ShadowCalculation(worldSpaceVertex, fragmentCameraDepth, NdotL);
+    float directionalVisibility = 1 - ShadowCalculation(worldSpacePosition, fragmentCameraDepth, NdotL);
     // TODO: split lighting terms explicitly. Right now only the directional diffuse/specular
     // term is shadowed; decide whether point lights should stay unshadowed or get their own shadows.
     vec4 directionalLightContribution = (directionalDiffuse + directionalSpecular) * directionalIntensity * directionalVisibility;

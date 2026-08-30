@@ -20,6 +20,30 @@ struct SFLPointLight
     float intensity;
 };
 
+// Push constants for one draw. Laid out as four-byte scalars rather than packed into
+// vec4 components: std430 puts them at exactly the same offsets, so this is byte for byte
+// what a vec4/uvec4/vec4/uvec4 block was, only every value now says what it is.
+// The unused slots are kept so the layout does not move; they mark the free space.
+struct SFLDrawPushConstants
+{
+    vec4 baseColorFactor;
+
+    uint nodeTransformStart;
+    uint modelTransformIndex;
+    uint unused0;
+    uint pointLightCount;
+
+    float alphaCutoff;
+    float directionalShadowSampling;
+    float pointLightShadowSampling;
+    float normalMappingEnabled;
+
+    uint albedoTextureIndex;
+    uint normalTextureIndex;
+    uint unused1;
+    uint unused2;
+};
+
 struct SFLSceneDataUBO
 {
     mat4 view;

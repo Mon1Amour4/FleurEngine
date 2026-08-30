@@ -1633,12 +1633,12 @@ void vk::backend::impl::ExecuteMainPass()
     {
         const auto& primitive = m_Primitives[drawItem.primitiveIdx];
         SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
-        pushConstants.drawIndices.x = drawItem.nodeTransformsStartIdx;
-        pushConstants.drawIndices.y = drawItem.modelTransformIdx;
-        pushConstants.drawIndices.w = m_PointLights.size();
-        pushConstants.materialParams.y = static_cast<float>(m_DirectionalLightSampling);
-        pushConstants.materialParams.z = static_cast<float>(m_PointLightSampling);
-        pushConstants.materialParams.w = m_NormalMappingEnabled ? 1.0f : 0.0f;
+        pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
+        pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
+        pushConstants.pointLightCount = m_PointLights.size();
+        pushConstants.directionalShadowSampling = static_cast<float>(m_DirectionalLightSampling);
+        pushConstants.pointLightShadowSampling = static_cast<float>(m_PointLightSampling);
+        pushConstants.normalMappingEnabled = m_NormalMappingEnabled ? 1.0f : 0.0f;
         cmd.PushConstant(m_OpaquePipelineLayout->Get(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
         cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
     }
@@ -1648,12 +1648,12 @@ void vk::backend::impl::ExecuteMainPass()
     {
         const auto& primitive = m_Primitives[drawItem.primitiveIdx];
         SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
-        pushConstants.drawIndices.x = drawItem.nodeTransformsStartIdx;
-        pushConstants.drawIndices.y = drawItem.modelTransformIdx;
-        pushConstants.drawIndices.w = m_PointLights.size();
-        pushConstants.materialParams.y = static_cast<float>(m_DirectionalLightSampling);
-        pushConstants.materialParams.z = static_cast<float>(m_PointLightSampling);
-        pushConstants.materialParams.w = m_NormalMappingEnabled ? 1.0f : 0.0f;
+        pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
+        pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
+        pushConstants.pointLightCount = m_PointLights.size();
+        pushConstants.directionalShadowSampling = static_cast<float>(m_DirectionalLightSampling);
+        pushConstants.pointLightShadowSampling = static_cast<float>(m_PointLightSampling);
+        pushConstants.normalMappingEnabled = m_NormalMappingEnabled ? 1.0f : 0.0f;
         cmd.PushConstant(m_OpaquePipelineLayout->Get(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
         cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
     }
@@ -2084,8 +2084,8 @@ void vk::backend::impl::ExecuteGBufferPass()
         cmd.BindDescriptorSets(m_GBufferPipelineLayout->Get(), descriptorSets.data(), descriptorSets.size());
 
         SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
-        pushConstants.drawIndices.x = drawItem.nodeTransformsStartIdx;
-        pushConstants.drawIndices.y = drawItem.modelTransformIdx;
+        pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
+        pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
         cmd.PushConstant(m_GBufferPipelineLayout->Get(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
         cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
     }

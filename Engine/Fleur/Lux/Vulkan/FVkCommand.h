@@ -5,28 +5,6 @@
 #include <Fleur/Math/Math.hpp>
 #include <vector>
 
-struct SFLDrawPushConstants
-{
-    Fleur::Vec4 baseColorFactor;
-
-    // x = node transform start index
-    // y = model transform index
-    // z = unused
-    // w = point light count
-    Fleur::UVec4 drawIndices;
-
-    // x = alphaCutoff
-    // y = directional shadow sampling mode
-    // z = point light shadow sampling mode
-    // w = normal mapping enabled (temporary F4 debug toggle)
-    Fleur::Vec4 materialParams;
-
-    // x = albedo texture index
-    // y = normal map texture index
-    // zw = unused
-    Fleur::UVec4 textureIndices;
-};
-
 class FVkCommandPool
 {
 public:

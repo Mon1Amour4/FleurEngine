@@ -9,7 +9,7 @@ float PointLightShadowCalculation(int lightIndex, vec3 fragPos)
                                 max(abs(fragToLight.y), abs(fragToLight.z)));
 
     vec3 direction = normalize(fragToLight);
-    const uint samplingMode = uint(draw.materialParams.z + 0.5);
+    const uint samplingMode = uint(draw.pointLightShadowSampling + 0.5);
     if (samplingMode == LIGHT_SAMPLING_DEFAULT)
     {
         float shadowMapDepth = texture(pointLightShadowMaps[nonuniformEXT(lightIndex)], direction).r;
@@ -78,7 +78,7 @@ float ShadowCalculationForCascade(vec3 worldPosition, int cascadeIndex, float Nd
     float currentDepth = projCoords.z;
     float bias = max(0.0005, 0.005 * (1.0 - NdotL));
 
-    const uint samplingMode = uint(draw.materialParams.y + 0.5);
+    const uint samplingMode = uint(draw.directionalShadowSampling + 0.5);
     float shadow = 0.0;
 
     if (samplingMode == LIGHT_SAMPLING_DEFAULT)

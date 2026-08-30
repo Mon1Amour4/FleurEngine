@@ -14,57 +14,41 @@ layout(std430, set = 2, binding = 0) readonly buffer TransformBuffer
 
 layout(push_constant) uniform DrawPushConstants
 {
-    vec4 baseColorFactor;
-
-    // x = node transform start index
-    // y = model transform index
-    // z = unused
-    // w = point light count
-    uvec4 drawIndices;
-
-    // x = alpha cutoff
-    // y = directional shadow sampling mode
-    // z = point light shadow sampling mode
-    // w = normal mapping enabled (temporary F4 debug toggle)
-    vec4 materialParams;
-
-    // x = albedo texture index
-    // y = normal map texture index
-    // zw = unused
-    uvec4 textureIndices;
-} draw;
+    SFLDrawPushConstants draw;
+};
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec2 inTexCoord;
 layout(location = 2) in vec3 inNormal;
 layout(location = 3) in vec4 inTangent;
 
-layout(location = 0) out vec2 fragTexCoord;
-layout(location = 1) out vec3 oWdNormal;
-layout(location = 2) out vec3 oWdVertex;
-layout(location = 3) out vec3 oCameraForward;
-layout(location = 4) out vec4 oWdTangent;
+layout(location = 0) out vec2 texCoord;
+layout(location = 1) out vec3 worldSpaceNormal;
+layout(location = 2) out vec3 worldSpacePosition;
+layout(location = 3) out vec3 toEye;
+layout(location = 4) out vec4 worldSpaceTangent;
 
 void main() 
 {    
-    mat4 model = transformBuffer.transforms[draw.drawIndices.y];
-    mat4 node  = transformBuffer.transforms[draw.drawIndices.x + gl_InstanceIndex];
+    mat4 model = transformBuffer.transforms[draw.modelTransformIndex];
+    mat4 node  = transformBuffer.transforms[draw.nodeTransformStart + gl_InstanceIndex];
     mat4 world = model * node;
 
     vec4 worldPos = world * vec4(inPosition, 1.0);
 
     gl_Position = scene.proj * scene.view * worldPos;
 
-    fragTexCoord = inTexCoord;
-    oWdVertex = worldPos.xyz;
-    oCameraForward = scene.cameraPos.xyz - worldPos.xyz;
+    texCoord = inTexCoord;
+    worldSpacePosition = worldPos.xyz;
+    // Surface to eye, left unnormalized so the interpolation stays linear.
+    toEye = scene.cameraPos.xyz - worldPos.xyz;
 
     mat3 worldLinear = mat3(world);
-    mat3 worldNormal = transpose(inverse(worldLinear));
-    oWdNormal = normalize(worldNormal * inNormal);
+    mat3 normalMatrix = transpose(inverse(worldLinear));
+    worldSpaceNormal = normalize(normalMatrix * inNormal);
 
     // Tangents are directions, so they use the ordinary linear transform.
     // A mirrored transform reverses the TBN orientation and must flip handedness.
     float determinantSign = determinant(worldLinear) < 0.0 ? -1.0 : 1.0;
-    oWdTangent = vec4(worldLinear * inTangent.xyz, inTangent.w * determinantSign);
+    worldSpaceTangent = vec4(worldLinear * inTangent.xyz, inTangent.w * determinantSign);
 }

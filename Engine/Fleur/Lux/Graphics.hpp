@@ -19,6 +19,7 @@ using AssetID = uint32_t;
 using Fleur::Math::mat4;
 using Fleur::Math::vec3;
 using Fleur::Math::vec4;
+using uint = uint32_t;
 
 #include "shared/types.h"
 

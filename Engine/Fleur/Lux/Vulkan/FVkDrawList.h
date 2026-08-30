@@ -82,14 +82,14 @@ struct FLFrameDrawItem
     Fleur::Vec3 boundingBoxCenter{};
 };
 
-inline SFLDrawPushConstants MakeDrawPushConstants(const PrimitiveDrawInfo& info)
+inline Fleur::Graphics::SFLDrawPushConstants MakeDrawPushConstants(const PrimitiveDrawInfo& info)
 {
-    SFLDrawPushConstants constants{};
-    constants.textureIndices.x = info.material.albedo;
-    constants.textureIndices.y = info.material.normal;
+    Fleur::Graphics::SFLDrawPushConstants constants{};
+    constants.albedoTextureIndex = info.material.albedo;
+    constants.normalTextureIndex = info.material.normal;
     constants.baseColorFactor = {info.material.baseColorFactor.r, info.material.baseColorFactor.g, info.material.baseColorFactor.b,
                                  info.material.baseColorFactor.a};
-    constants.materialParams.x = info.material.alphaCutoff;
+    constants.alphaCutoff = info.material.alphaCutoff;
 
     return constants;
 }
