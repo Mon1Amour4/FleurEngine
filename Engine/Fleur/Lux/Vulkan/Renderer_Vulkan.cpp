@@ -19,7 +19,6 @@ namespace
 constexpr uint32_t kDebugShadowMapTextureSlot = MAX_TEXTURES - 1;
 constexpr uint32_t kPointLightShadowFaceCount = 6;
 constexpr uint32_t kPointLightShadowMapResolution = 512;
-constexpr uint32_t kDirectionalShadowMapResolution = 2048;
 constexpr float kPointLightShadowNear = 0.1f;
 }  // namespace
 
@@ -210,7 +209,7 @@ vk::backend::impl::impl(bool enableValidation,
     , m_PointLightShadowMaps(maxPointLights)
 {
     assert(maxPointLights > 0);
-    m_CascadeCount = std::clamp(cascadeCount, 1u, static_cast<uint32_t>(kMaxCascadeCount));
+    m_ShadowCascades.SetCascadeCount(cascadeCount);
     m_DirectionalLightSampling = directionalLight;
     m_PointLightSampling = pointLight;
     m_MaxPointLights = std::min(maxPointLights, POINT_LIGHTS_CAPACITY);
@@ -270,7 +269,7 @@ vk::backend::impl::impl(bool enableValidation,
     for (FVkFrame& frame : m_Frames)
     {
         createDepthAttachment(frame.m_DirectionalLightShadowMap, {kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT,
-                              true, m_CascadeCount);
+                              true, m_ShadowCascades.GetCascadeCount());
     }
     m_ShadowMapSampler = createShadowMapSampler();
 
@@ -949,7 +948,7 @@ void vk::backend::impl::endResize(Fleur::SRect& rect)
     {
         // Resolution is fixed; this rebuild is what applies a changed cascade count.
         createDepthAttachment(frame.m_DirectionalLightShadowMap, {kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT,
-                              true, m_CascadeCount);
+                              true, m_ShadowCascades.GetCascadeCount());
     }
     m_MultisampledRenderTarget->Resize(rect.width, rect.height);
     TransitionTextureNow(uploadContext(), *m_MultisampledRenderTarget->GetTexture(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -1166,7 +1165,7 @@ void vk::backend::impl::BeginShadowRendering()
     renderingDesc.colorAttachment = nullptr;
     renderingDesc.depthAttachment = &depthDesc;
 
-    renderingDesc.layerCount = m_CascadeCount;
+    renderingDesc.layerCount = m_ShadowCascades.GetCascadeCount();
     renderingDesc.viewMask = 0;
 
     BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
@@ -1187,158 +1186,6 @@ void vk::backend::impl::BeginShadowRendering()
     cmd.SetScissors(defaultScissors);
 }
 
-vk::backend::impl::DirectionalLightShadowFrustum vk::backend::impl::BuildDirectionalShadowFrustum(const std::array<Fleur::Vec4, 8>& corners,
-                                                                                                  const Fleur::Vec3& lightDirection,
-                                                                                                  const std::array<Fleur::Vec4, 8>* casterCorners,
-                                                                                                  size_t cascadeIndex) const
-{
-    DirectionalLightShadowFrustum result{};
-
-    Fleur::Vec3 up(0.0f, 1.0f, 0.0f);
-    if (Fleur::Math::abs(Fleur::Math::dot(lightDirection, up)) > 0.99f)
-        up = Fleur::Vec3(1.0f, 0.0f, 0.0f);
-
-    for (const Fleur::Vec4& corner : corners) result.center += Fleur::Vec3(corner);
-    result.center /= static_cast<float>(corners.size());
-
-    for (const Fleur::Vec4& corner : corners)
-    {
-        result.radius = std::max(result.radius, Fleur::Math::length(Fleur::Vec3(corner) - result.center));
-    }
-
-    // Keep the light-space basis fixed while the camera moves. Building the
-    // view around result.center makes the entire shadow grid follow the camera
-    // and defeats texel snapping. The anchor is a stable world-space point;
-    // only the orthographic center below follows the cascade bounds.
-    const Fleur::Vec3 lightAnchor = m_ShadowMapFrustumSettings.center;
-    float lightDistance = std::max(100.0f, m_ShadowMapFrustumSettings.farExtension + m_ShadowMapFrustumSettings.halfSize);
-    if (m_HasShadowSceneBounds)
-    {
-        const Fleur::Vec3 sceneExtent = m_ShadowSceneBounds.GetMax() - m_ShadowSceneBounds.GetMin();
-        lightDistance = std::max(lightDistance, Fleur::Math::length(sceneExtent) + 10.0f);
-    }
-    const Fleur::Vec3 lightPos = lightAnchor - lightDirection * lightDistance;
-    const Fleur::Mat4 lightView = Fleur::Math::lookAt(lightPos, lightAnchor, up);
-
-    float minX = std::numeric_limits<float>::infinity();
-    float maxX = -std::numeric_limits<float>::infinity();
-    float minY = std::numeric_limits<float>::infinity();
-    float maxY = -std::numeric_limits<float>::infinity();
-    float minZ = std::numeric_limits<float>::infinity();
-    float maxZ = -std::numeric_limits<float>::infinity();
-
-    const auto accumulateLightSpaceBounds = [&](const auto& points)
-    {
-        for (const Fleur::Vec4& corner : points)
-        {
-            const Fleur::Vec3 lightSpaceCorner = Fleur::Vec3(lightView * corner);
-            minX = std::min(minX, lightSpaceCorner.x);
-            maxX = std::max(maxX, lightSpaceCorner.x);
-            minY = std::min(minY, lightSpaceCorner.y);
-            maxY = std::max(maxY, lightSpaceCorner.y);
-            minZ = std::min(minZ, lightSpaceCorner.z);
-            maxZ = std::max(maxZ, lightSpaceCorner.z);
-        }
-    };
-    accumulateLightSpaceBounds(corners);
-    if (casterCorners)
-        accumulateLightSpaceBounds(*casterCorners);
-
-    if (!std::isfinite(minX) || !std::isfinite(maxX) || !std::isfinite(minY) || !std::isfinite(maxY) || !std::isfinite(minZ) || !std::isfinite(maxZ))
-    {
-        return result;
-    }
-
-    const float cascadeNear = std::max(0.01f, -maxZ);
-    const float cascadeFar = std::max(cascadeNear + 0.1f, -minZ);
-    constexpr float depthPadding = 2.0f;
-    const float shadowNear = std::max(0.01f, cascadeNear - depthPadding);
-    const float shadowFar = std::max(shadowNear + 0.1f, cascadeFar + depthPadding);
-
-    float halfWidth = std::max((maxX - minX) * 0.5f, 0.01f);
-    float halfHeight = std::max((maxY - minY) * 0.5f, 0.01f);
-    if (cascadeIndex < m_CascadeCount)
-    {
-        m_StableCascadeHalfWidths[cascadeIndex] = std::max(m_StableCascadeHalfWidths[cascadeIndex], halfWidth);
-        m_StableCascadeHalfHeights[cascadeIndex] = std::max(m_StableCascadeHalfHeights[cascadeIndex], halfHeight);
-        halfWidth = m_StableCascadeHalfWidths[cascadeIndex];
-        halfHeight = m_StableCascadeHalfHeights[cascadeIndex];
-    }
-    // One texel of guard band prevents nearest-texel center snapping from
-    // moving an original bound just outside the orthographic projection.
-    halfWidth += (2.0f * halfWidth) / static_cast<float>(kDirectionalShadowMapResolution);
-    halfHeight += (2.0f * halfHeight) / static_cast<float>(kDirectionalShadowMapResolution);
-    const float texelSizeX = (2.0f * halfWidth) / static_cast<float>(kDirectionalShadowMapResolution);
-    const float texelSizeY = (2.0f * halfHeight) / static_cast<float>(kDirectionalShadowMapResolution);
-    const float centerX = Fleur::ShadowMath::SnapToTexel((minX + maxX) * 0.5f, texelSizeX);
-    const float centerY = Fleur::ShadowMath::SnapToTexel((minY + maxY) * 0.5f, texelSizeY);
-
-    Fleur::Mat4 lightProjection =
-        Fleur::Math::orthoRH_ZO(centerX - halfWidth, centerX + halfWidth, centerY - halfHeight, centerY + halfHeight, shadowNear, shadowFar);
-    // Flip the complete NDC Y row for Vulkan. The translation term must be
-    // flipped together with the scale when the ortho box is not centered at 0.
-    lightProjection[1][1] *= -1;
-    lightProjection[3][1] *= -1;
-    result.lightSpaceMatrix = lightProjection * lightView;
-    return result;
-}
-
-void vk::backend::impl::UpdateDirectionalShadowFrustum(const Fleur::Vec3& lightDirection)
-{
-    if (!m_HasLastDirectionalLightDirection || Fleur::Math::abs(lightDirection.x - m_LastDirectionalLightDirection.x) > 0.0001f ||
-        Fleur::Math::abs(lightDirection.y - m_LastDirectionalLightDirection.y) > 0.0001f ||
-        Fleur::Math::abs(lightDirection.z - m_LastDirectionalLightDirection.z) > 0.0001f)
-    {
-        m_LastDirectionalLightDirection = lightDirection;
-        m_HasLastDirectionalLightDirection = true;
-        m_StableCascadeHalfWidths.fill(0.0f);
-        m_StableCascadeHalfHeights.fill(0.0f);
-    }
-
-    const Fleur::Vec3 sceneMin = m_ShadowSceneBounds.GetMin();
-    const Fleur::Vec3 sceneMax = m_ShadowSceneBounds.GetMax();
-    const bool validSceneBounds = m_HasShadowSceneBounds && std::isfinite(sceneMin.x) && std::isfinite(sceneMin.y) && std::isfinite(sceneMin.z) &&
-                                  std::isfinite(sceneMax.x) && std::isfinite(sceneMax.y) && std::isfinite(sceneMax.z) && sceneMin.x < sceneMax.x &&
-                                  sceneMin.y < sceneMax.y && sceneMin.z < sceneMax.z;
-
-    std::array<Fleur::Vec4, 8> sceneCorners{};
-    if (validSceneBounds)
-    {
-        sceneCorners = {Fleur::Vec4(sceneMin.x, sceneMin.y, sceneMin.z, 1.0f), Fleur::Vec4(sceneMax.x, sceneMin.y, sceneMin.z, 1.0f),
-                        Fleur::Vec4(sceneMax.x, sceneMax.y, sceneMin.z, 1.0f), Fleur::Vec4(sceneMin.x, sceneMax.y, sceneMin.z, 1.0f),
-                        Fleur::Vec4(sceneMin.x, sceneMin.y, sceneMax.z, 1.0f), Fleur::Vec4(sceneMax.x, sceneMin.y, sceneMax.z, 1.0f),
-                        Fleur::Vec4(sceneMax.x, sceneMax.y, sceneMax.z, 1.0f), Fleur::Vec4(sceneMin.x, sceneMax.y, sceneMax.z, 1.0f)};
-    }
-    else
-    {
-        const Fleur::Vec3 cameraPosition = Fleur::Vec3(Fleur::Math::inverse(m_FrameData.camera.view)[3]);
-        const float halfSize = std::max(m_ShadowMapFrustumSettings.halfSize, 1.0f);
-        const float shadowDistance = std::max(m_ShadowMapFrustumSettings.farExtension, m_FrameData.camera.farPlane);
-        const Fleur::Vec3 baseMin = cameraPosition - Fleur::Vec3(halfSize);
-        const Fleur::Vec3 baseMax = cameraPosition + Fleur::Vec3(halfSize);
-        const Fleur::Vec3 lightExtrusion = lightDirection * shadowDistance;
-        const Fleur::Vec3 extrudedMin = baseMin + lightExtrusion;
-        const Fleur::Vec3 extrudedMax = baseMax + lightExtrusion;
-        const Fleur::Vec3 casterMin(std::min(baseMin.x, extrudedMin.x), std::min(baseMin.y, extrudedMin.y), std::min(baseMin.z, extrudedMin.z));
-        const Fleur::Vec3 casterMax(std::max(baseMax.x, extrudedMax.x), std::max(baseMax.y, extrudedMax.y), std::max(baseMax.z, extrudedMax.z));
-        sceneCorners = {Fleur::Vec4(casterMin.x, casterMin.y, casterMin.z, 1.0f), Fleur::Vec4(casterMax.x, casterMin.y, casterMin.z, 1.0f),
-                        Fleur::Vec4(casterMax.x, casterMax.y, casterMin.z, 1.0f), Fleur::Vec4(casterMin.x, casterMax.y, casterMin.z, 1.0f),
-                        Fleur::Vec4(casterMin.x, casterMin.y, casterMax.z, 1.0f), Fleur::Vec4(casterMax.x, casterMin.y, casterMax.z, 1.0f),
-                        Fleur::Vec4(casterMax.x, casterMax.y, casterMax.z, 1.0f), Fleur::Vec4(casterMin.x, casterMax.y, casterMax.z, 1.0f)};
-    }
-
-    m_CascadeSplits.Update(m_FrameData.camera.nearPlane, m_FrameData.camera.farPlane, 1.0f, m_CascadeCount);
-
-    const auto cameraFrustumInWorld = Fleur::ShadowMath::GetFrustumCornersWorldSpace(m_FrameData.camera.proj, m_FrameData.camera.view);
-    float previousSplit = 0.0f;
-    for (size_t i = 0; i < m_CascadeCount; ++i)
-    {
-        const float currentSplit = m_CascadeSplits.splits[i];
-        const auto cascadeCorners = Fleur::ShadowMath::SplitFrustum(cameraFrustumInWorld, previousSplit, currentSplit);
-        m_CascadeShadowFrustums[i] = BuildDirectionalShadowFrustum(cascadeCorners, lightDirection, &sceneCorners, i);
-        previousSplit = currentSplit;
-    }
-}
 
 void vk::backend::impl::ExecuteDirectionalShadowSubpass()
 {
@@ -1346,14 +1193,15 @@ void vk::backend::impl::ExecuteDirectionalShadowSubpass()
     auto& cmd = frame.m_CommandBuffers;
 
     const Fleur::Vec3 lightDirection = Fleur::Math::normalize(Fleur::Vec3(m_FrameData.directionalLight.dirIntens));
-    UpdateDirectionalShadowFrustum(lightDirection);
+    m_ShadowCascades.Update(m_FrameData.camera, lightDirection);
 
+    const uint32_t cascadeCount = m_ShadowCascades.GetCascadeCount();
     DirectionalShadowMatrices matrices{};
-    matrices.cascadeCount = m_CascadeCount;
-    for (size_t i = 0; i < m_CascadeCount; ++i) matrices.lightSpaceMatrices[i] = m_CascadeShadowFrustums[i].lightSpaceMatrix;
+    matrices.cascadeCount = cascadeCount;
+    for (size_t i = 0; i < cascadeCount; ++i) matrices.lightSpaceMatrices[i] = m_ShadowCascades.GetCascade(i).lightSpaceMatrix;
     const float cameraDepthRange = m_FrameData.camera.farPlane - m_FrameData.camera.nearPlane;
-    for (size_t i = 0; i < m_CascadeCount; ++i)
-        matrices.cascadeSplits[i / 4][i % 4] = m_FrameData.camera.nearPlane + m_CascadeSplits.splits[i] * cameraDepthRange;
+    for (size_t i = 0; i < cascadeCount; ++i)
+        matrices.cascadeSplits[i / 4][i % 4] = m_FrameData.camera.nearPlane + m_ShadowCascades.GetSplit(i) * cameraDepthRange;
     frame.scene.m_DirectionalShadowMatricesBuffer.MemCopy(&matrices, sizeof(matrices));
 
     std::array<VkDescriptorSet, 2> shadowDescriptorSets{

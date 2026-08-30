@@ -38,6 +38,7 @@
 #include "FVkShaderProgram.h"
 #include "FVkPipelineLayout.h"
 #include "FVkShaderReflection.h"
+#include "FVkShadowCascades.h"
 #include "FVkSkybox.h"
 #include "FVkSwapchain.h"
 #include "FVkTexture.h"
@@ -228,15 +229,6 @@ struct backend::impl
     void updateShadowMapDescriptorSets();
     ShadowMapOffsetTexture m_ShadowMapOffsetTexture;
 
-    struct ShadowMapFrustumSettings
-    {
-        Fleur::Vec3 center{0.0f, 0.0f, 0.0f};
-        float halfSize{50.0f};
-        float nearDistanceFactor{0.3f};
-        float farExtension{100.0f};
-    };
-    ShadowMapFrustumSettings m_ShadowMapFrustumSettings;
-
     void startResize();
     void endResize(Fleur::SRect& rect);
 
@@ -244,28 +236,12 @@ struct backend::impl
 
     void BeginShadowRendering();
     void ExecuteShadowPass();
-    void UpdateDirectionalShadowFrustum(const Fleur::Vec3& lightDirection);
     void ExecuteDirectionalShadowSubpass();
     void ExecutePointLightShadowSubpass();
     void ExecuteMainPass();
     void SubmitFrame();
 
-    struct DirectionalLightShadowFrustum
-    {
-        Fleur::Mat4 lightSpaceMatrix{};
-
-        Fleur::Vec3 center{0.0f};
-        float radius{0.0f};
-    };
-
-    DirectionalLightShadowFrustum BuildDirectionalShadowFrustum(const std::array<Fleur::Vec4, 8>& corners, const Fleur::Vec3& lightDirection,
-                                                                const std::array<Fleur::Vec4, 8>* casterCorners = nullptr,
-                                                                size_t cascadeIndex = std::numeric_limits<size_t>::max()) const;
-    static constexpr size_t kMaxCascadeCount = FL_MAX_CASCADE_COUNT;
-
-    std::array<DirectionalLightShadowFrustum, kMaxCascadeCount> m_CascadeShadowFrustums{};
-    mutable std::array<float, kMaxCascadeCount> m_StableCascadeHalfWidths{};
-    mutable std::array<float, kMaxCascadeCount> m_StableCascadeHalfHeights{};
+    FVkShadowCascades m_ShadowCascades;
 
     // ---------- textures ----------
     VkDescriptorSet m_TextureDescriptorSet{VK_NULL_HANDLE};
@@ -282,11 +258,6 @@ struct backend::impl
     std::unique_ptr<FVkSkybox> m_Skybox;
     std::unique_ptr<FVkFloor> m_Floor;
     const Fleur::Graphics::ShaderRegistry* m_ShaderRegistry{nullptr};
-    Fleur::Graphics::BoundingBox m_ShadowSceneBounds{};
-    bool m_HasShadowSceneBounds{false};
-    Fleur::Vec3 m_LastDirectionalLightDirection{0.0f};
-    bool m_HasLastDirectionalLightDirection{false};
-    uint32_t m_CascadeCount{5};
     Fleur::Graphics::LightSampling m_DirectionalLightSampling{Fleur::Graphics::LightSampling::Default};
     Fleur::Graphics::LightSampling m_PointLightSampling{Fleur::Graphics::LightSampling::Default};
     void setShaderRegistry(const Fleur::Graphics::ShaderRegistry& shaders)
@@ -295,14 +266,11 @@ struct backend::impl
     }
     void setShadowSceneBounds(const Fleur::Graphics::BoundingBox& bounds)
     {
-        m_ShadowSceneBounds = bounds;
-        m_HasShadowSceneBounds = true;
-        m_StableCascadeHalfWidths.fill(0.0f);
-        m_StableCascadeHalfHeights.fill(0.0f);
+        m_ShadowCascades.SetSceneBounds(bounds);
     }
     void setShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight)
     {
-        m_CascadeCount = std::clamp(cascadeCount, 1u, static_cast<uint32_t>(kMaxCascadeCount));
+        m_ShadowCascades.SetCascadeCount(cascadeCount);
         m_DirectionalLightSampling = directionalLight;
         m_PointLightSampling = pointLight;
     }
@@ -339,8 +307,6 @@ struct backend::impl
 
     bool m_FloorTextureWasLoaded{false};
     int32_t m_FloorTextureIdx{-1};
-
-    Fleur::ShadowMath::CascadeSplits<kMaxCascadeCount> m_CascadeSplits;
 
     FVkPipeline* m_GBufferPipeline{nullptr};
     FVkPipeline* m_DeferredLightingPipeline{nullptr};

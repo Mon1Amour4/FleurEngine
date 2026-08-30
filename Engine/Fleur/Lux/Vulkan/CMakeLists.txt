@@ -39,6 +39,7 @@ SET(PROJECT_HEADERS
     VkHelper.h
     FVkFrame.h
     FVkShaderReflection.h
+    FVkShadowCascades.h
     FVkPipelineLayout.h
     DescriptorPoolAllocator.h
     ${VULKAN_SPIRV_REFLECT_PATH}/spirv_reflect.h
@@ -55,6 +56,7 @@ SET(PROJECT_SOURCES
     FVkPipeline.cpp
     FVkFrame.cpp
     FVkShaderProgram.cpp
+    FVkShadowCascades.cpp
     FVkMultisampler.cpp
     FVkTexture.cpp
     FVkSwapchain.cpp
