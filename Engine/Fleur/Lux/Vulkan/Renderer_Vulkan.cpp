@@ -260,49 +260,14 @@ vk::backend::impl::impl(bool enableValidation,
 
     m_ImageSampler = createTextureSampler();
     m_Frames.resize(m_FramesInFlight);
-    VkSemaphoreCreateInfo semaphoreInfo{};
-    semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-    for (size_t i = 0; i < m_FramesInFlight; i++)
-    {
-        Frame& frame = m_Frames[i];
-
-        frame.scene.m_SceneNodeTransformsStorageBuffer.Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(),
-                                                            FVkAllocationCategory::Buffer,
-                                                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                                            FL_MAX_NODE_TRANSFORMS * sizeof(Fleur::Mat4) + sizeof(Fleur::Mat4), sizeof(Fleur::Mat4));
-
-        frame.scene.m_DirectionalShadowMatricesBuffer.Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(),
-                                                           FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                                           sizeof(DirectionalShadowMatrices), sizeof(Fleur::Mat4));
-
-        frame.scene.m_SceneDataBuffer.Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(),
-                                           FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                           sizeof(SFLSceneDataUBO), sizeof(Fleur::Mat4));
-
-        std::vector<vk::abstraction::DescriptorAllocator::PoolSizeRatio> frame_sizes = {
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, m_FramesInFlight},          // ssbo
-            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, m_FramesInFlight * 2},      // camera data + directional shadow matrices
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, m_FramesInFlight},  // shadowMap
-        };
-        frame.frameDescriptors.init(m_Device->GetLogicalDevice(), 1000, frame_sizes);
-
-        frame.m_CommandPools.Init(m_Device->GetLogicalDevice(), VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, m_Device->GetGraphicsQueueFamilyIndex());
-        frame.m_CommandBuffers.Init(m_Device->GetLogicalDevice(), frame.m_CommandPools.GetCommandPool(), VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-
-        if (vkCreateSemaphore(m_Device->GetLogicalDevice(), &semaphoreInfo, nullptr, &frame.m_ImagesAvailable) != VK_SUCCESS ||
-            vkCreateFence(m_Device->GetLogicalDevice(), &fenceInfo, nullptr, &frame.m_InFlightFences) != VK_SUCCESS)
-        {
-            DBG_PRINTM("Failed to create semaphores!")
-            assert(false);
-        }
-    }
+    const FVkFrameContext frameContext{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker(),
+                                       static_cast<uint32_t>(m_Device->GetGraphicsQueueFamilyIndex()), m_FramesInFlight};
+    for (FVkFrame& frame : m_Frames)
+        frame.Init(frameContext);
 
     createRenderFinishedSemaphores();
 
-    for (Frame& frame : m_Frames)
+    for (FVkFrame& frame : m_Frames)
     {
         createDepthAttachment(frame.m_DirectionalLightShadowMap, {kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT,
                               true, m_CascadeCount);
@@ -350,16 +315,9 @@ vk::backend::impl::~impl()
     m_ShadowMapOffsetTexture.Destroy();
     m_PointLightShadowMaps.Destroy();
 
-    uint32_t framebuffersCount = m_FramesInFlight;
-
     // 1. Synchronization objects
-    for (size_t i = 0; i < framebuffersCount; i++)
-    {
-        Frame& frame = m_Frames[i];
-        vkDestroySemaphore(m_Device->GetLogicalDevice(), frame.m_ImagesAvailable, nullptr);
-        vkDestroyFence(m_Device->GetLogicalDevice(), frame.m_InFlightFences, nullptr);
-        frame.frameDescriptors.destroy_pools(m_Device->GetLogicalDevice());
-    }
+    for (FVkFrame& frame : m_Frames)
+        frame.Destroy(m_Device->GetLogicalDevice());
     destroyRenderFinishedSemaphores();
 
     m_GBufferMaterialDescriptors.destroy_pools(m_Device->GetLogicalDevice());
@@ -987,7 +945,7 @@ void vk::backend::impl::endResize(Fleur::SRect& rect)
     vkDeviceWaitIdle(m_Device->GetLogicalDevice());
     m_Swapchain->OnWindowResized(rect);
     createDepthAttachment(m_DepthRenderTarget, {rect.width, rect.height}, m_MultisampledRenderTarget->GetSamplesCount(), false, 1);
-    for (Frame& frame : m_Frames)
+    for (FVkFrame& frame : m_Frames)
     {
         // Resolution is fixed; this rebuild is what applies a changed cascade count.
         createDepthAttachment(frame.m_DirectionalLightShadowMap, {kDirectionalShadowMapResolution, kDirectionalShadowMapResolution}, VK_SAMPLE_COUNT_1_BIT,
@@ -1132,7 +1090,7 @@ void vk::backend::impl::createShadowPass(EFLShadowPassKind kind, SFLShaderStages
         m_ShadowPipeline = createShadowPipeline(*program, VK_SAMPLE_COUNT_1_BIT);
         m_ShadowProgram = program;
 
-        for (Frame& frame : m_Frames)
+        for (FVkFrame& frame : m_Frames)
         {
             frame.scene.m_DirectionalShadowMatricesDescriptor =
                 frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_ShadowProgram->GetSetLayout(1), 1);
@@ -1670,7 +1628,7 @@ void vk::backend::impl::initializeOpaqueDescriptorSets()
     createTextureDescriptorPool();
     createTextureDescriptorSets();
 
-    for (Frame& frame : m_Frames)
+    for (FVkFrame& frame : m_Frames)
     {
         frame.scene.m_SceneNodeTransformsDescriptor = frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(2), 1);
         frame.scene.m_SceneDataDescriptor = frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(0), 1);
@@ -1710,7 +1668,7 @@ bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frame
     }
     m_FrameData = frameData;
 
-    Frame& frame = GetCurrentFrame();
+    FVkFrame& frame = GetCurrentFrame();
     assert(m_CurrentFrame < m_Frames.size());
 
     VkResult waitForFences = vkWaitForFences(m_Device->GetLogicalDevice(), 1, &frame.m_InFlightFences, VK_TRUE, UINT64_MAX);

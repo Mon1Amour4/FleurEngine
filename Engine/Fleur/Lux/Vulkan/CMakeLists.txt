@@ -37,6 +37,7 @@ SET(PROJECT_HEADERS
     ShadowMapOffsetTexture.h
     PointLightShadowMap.h
     VkHelper.h
+    FVkFrame.h
     FVkShaderReflection.h
     FVkPipelineLayout.h
     DescriptorPoolAllocator.h
@@ -52,6 +53,7 @@ SET(PROJECT_SOURCES
     FVkBuffer.cpp
     FVkCommand.cpp
     FVkPipeline.cpp
+    FVkFrame.cpp
     FVkShaderProgram.cpp
     FVkMultisampler.cpp
     FVkTexture.cpp

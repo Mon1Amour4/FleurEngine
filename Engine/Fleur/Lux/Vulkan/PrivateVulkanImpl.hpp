@@ -31,6 +31,7 @@
 #include "FVkGBuffer.h"
 #include "FVkDevice.h"
 #include "FVkFloor.h"
+#include "FVkFrame.h"
 #include "FVkMultisampler.h"
 #include "FVkOverlayPass.h"
 #include "FVkPipeline.h"
@@ -139,23 +140,6 @@ struct backend::impl
     // two call sites naming the same modules get the same program.
     FVkShaderProgram* getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages);
 
-    struct FrameSceneResources
-    {
-        VkDescriptorSet m_ShadowMapDescriptorSet{VK_NULL_HANDLE};
-        VkDescriptorSet m_DirectionalShadowMatricesDescriptor{VK_NULL_HANDLE};
-        FVkBuffer m_DirectionalShadowMatricesBuffer;
-
-        FVkBuffer m_SceneDataBuffer;
-        VkDescriptorSet m_SceneDataDescriptor{VK_NULL_HANDLE};
-
-        FVkBuffer m_SceneNodeTransformsStorageBuffer;
-        VkDescriptorSet m_SceneNodeTransformsDescriptor{VK_NULL_HANDLE};
-
-        VkDescriptorSet m_positionDescriptor{VK_NULL_HANDLE};
-        VkDescriptorSet m_NormalDescriptor{VK_NULL_HANDLE};
-        VkDescriptorSet m_albedoDescriptor{VK_NULL_HANDLE};
-    };
-
     PointLightShadowMap m_PointLightShadowMaps;
     VkDescriptorSet m_PointLightsDescriptorSet{VK_NULL_HANDLE};
     VkDescriptorSet m_PointLightShadowMapsDescriptorSet{VK_NULL_HANDLE};
@@ -171,25 +155,11 @@ struct backend::impl
     FVkShaderProgram* m_DeferredLightingProgram{nullptr};
     vk::abstraction::DescriptorAllocator m_GBufferMaterialDescriptors;
     bool m_GBufferMaterialDescriptorsInitialized{false};
-    struct Frame
-    {
-        FVkCommandPool m_CommandPools;
-        FVkCommandBuffer m_CommandBuffers;
-        VkFence m_InFlightFences{VK_NULL_HANDLE};
-        VkSemaphore m_ImagesAvailable{VK_NULL_HANDLE};
-
-        FVkTexture m_DirectionalLightShadowMap;
-
-        // Persistent frame descriptors: scene UBO/SSBO and shadow maps.
-        vk::abstraction::DescriptorAllocator frameDescriptors;
-        FrameSceneResources scene;
-    };
-
-    Frame& GetCurrentFrame()
+    FVkFrame& GetCurrentFrame()
     {
         return m_Frames[m_CurrentFrame];
     }
-    std::vector<Frame> m_Frames;
+    std::vector<FVkFrame> m_Frames;
     std::vector<VkSemaphore> m_RenderFinished;
     std::unique_ptr<FVkCommandPool> m_ImmediateCommandPool;
 
@@ -292,19 +262,6 @@ struct backend::impl
                                                                 const std::array<Fleur::Vec4, 8>* casterCorners = nullptr,
                                                                 size_t cascadeIndex = std::numeric_limits<size_t>::max()) const;
     static constexpr size_t kMaxCascadeCount = FL_MAX_CASCADE_COUNT;
-
-    struct DirectionalShadowMatrices
-    {
-        std::array<Fleur::Mat4, kMaxCascadeCount> lightSpaceMatrices{};
-        uint32_t cascadeCount = 0;
-        uint32_t padding[3]{};
-        std::array<Fleur::Vec4, 4> cascadeSplits{};
-    };
-
-    static_assert(sizeof(DirectionalShadowMatrices) == 1104);
-    static_assert(offsetof(DirectionalShadowMatrices, lightSpaceMatrices) == 0);
-    static_assert(offsetof(DirectionalShadowMatrices, cascadeCount) == 1024);
-    static_assert(offsetof(DirectionalShadowMatrices, cascadeSplits) == 1040);
 
     std::array<DirectionalLightShadowFrustum, kMaxCascadeCount> m_CascadeShadowFrustums{};
     mutable std::array<float, kMaxCascadeCount> m_StableCascadeHalfWidths{};
