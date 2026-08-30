@@ -11,9 +11,7 @@
 #include "FVkCommand.h"
 #include "FVkDevice.h"
 #include "FVkPipeline.h"
-#include "FVkPipelineCache.h"
-#include "FVkPipelineLayout.h"
-#include "FVkShader.h"
+#include "FVkShaderProgram.h"
 #include "FVkSwapchain.h"
 #include "FVkTexture.h"
 #include "Graphics.hpp"
@@ -28,7 +26,7 @@ public:
     void Create(const FVkDevice* device, 
                 const FVkSwapchain* swapchain, 
                 VkImageView imageView, 
-                vk::FVkShader* skyboxShader,
+                FVkShaderProgram* skyboxProgram,
                 VkSampleCountFlagBits sampleCount,
                 VkFormat depthFormat);
     // clang-format on
@@ -47,17 +45,14 @@ private:
     VkDevice m_Device;
     FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkPhysicalDevice m_PhysicalDevice;
-    FVkPipeline* m_Pipeline{nullptr}; // borrowed from m_PipelineCache
-    std::shared_ptr<FVkPipelineLayout> m_PipelineLayout;
-    FVkPipelineCache m_PipelineCache;
+    FVkShaderProgram* m_SkyboxProgram{nullptr};
+    FVkPipeline* m_Pipeline{nullptr};  // borrowed from m_SkyboxProgram
 
     VkSampler m_Sampler;
     VkDescriptorPool m_SkyboxDescriptorPool;
     VkDescriptorSet m_SkyboxDescriptorSet;
 
     VkSampleCountFlagBits m_SampleCount;
-
-    vk::FVkShader* m_SkyboxShader;
 
     VkFormat m_ColorFormat;
     VkFormat m_DepthFormat;

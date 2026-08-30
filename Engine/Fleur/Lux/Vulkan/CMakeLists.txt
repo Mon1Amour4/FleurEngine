@@ -22,7 +22,7 @@ SET(PROJECT_HEADERS
     FVkBuffer.h
     FVkCommand.h
     FVkPipeline.h
-    FVkPipelineCache.h
+    FVkShaderProgram.h
     FVkMultisampler.h
     FVkTexture.h
     FVkSwapchain.h
@@ -37,7 +37,7 @@ SET(PROJECT_HEADERS
     ShadowMapOffsetTexture.h
     PointLightShadowMap.h
     VkHelper.h
-    FVkShader.h
+    FVkShaderReflection.h
     FVkPipelineLayout.h
     DescriptorPoolAllocator.h
     ${VULKAN_SPIRV_REFLECT_PATH}/spirv_reflect.h
@@ -52,7 +52,7 @@ SET(PROJECT_SOURCES
     FVkBuffer.cpp
     FVkCommand.cpp
     FVkPipeline.cpp
-    FVkPipelineCache.cpp
+    FVkShaderProgram.cpp
     FVkMultisampler.cpp
     FVkTexture.cpp
     FVkSwapchain.cpp
@@ -66,7 +66,6 @@ SET(PROJECT_SOURCES
     ShadowMapOffsetTexture.cpp
     PointLightShadowMap.cpp
     VkHelper.cpp
-    FVkShader.cpp
     FVkPipelineLayout.cpp
     DescriptorPoolAllocator.cpp
      ${VULKAN_SPIRV_REFLECT_PATH}/spirv_reflect.c

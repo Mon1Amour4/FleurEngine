@@ -135,6 +135,7 @@ VkDevice FVkDevice::CreateLogicalDevice(std::vector<const char*>& deivceExtensio
     vkGetDeviceQueue(m_Device, m_QueueFamilies.m_PresentFamily.m_Idx, 1, &m_PresentQueue);
 
     QuerySupportedVkFormats();
+    m_DepthFormat = FindDepthFormat(m_PhysicalDevice);
 
     return m_Device;
 }

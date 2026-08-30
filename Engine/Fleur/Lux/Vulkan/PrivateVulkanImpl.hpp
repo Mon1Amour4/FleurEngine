@@ -34,9 +34,9 @@
 #include "FVkMultisampler.h"
 #include "FVkOverlayPass.h"
 #include "FVkPipeline.h"
-#include "FVkPipelineCache.h"
+#include "FVkShaderProgram.h"
 #include "FVkPipelineLayout.h"
-#include "FVkShader.h"
+#include "FVkShaderReflection.h"
 #include "FVkSkybox.h"
 #include "FVkSwapchain.h"
 #include "FVkTexture.h"
@@ -119,23 +119,25 @@ struct backend::impl
     std::vector<const char*> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME};
 
     // ---------- opaque pipelines ----------
-    // Every FVkPipeline* below is non-owning: the pipelines live in FVkPipelineCache and
+    // Every FVkPipeline* below is non-owning: the pipelines live in their shader program and
     // are handed out by pointer, so nothing here destroys them.
 
+    // Each of these only picks the state its pass needs and asks the program for the matching
+    // pipeline. None of them touches state belonging to another pass.
     FVkPipeline* m_OpaquePipeline{nullptr};
-    FVkPipeline* createOpaquePipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
-                                      VkSampleCountFlagBits samplesCount);
+    FVkPipeline* createOpaquePipeline(FVkShaderProgram& program, VkSampleCountFlagBits samplesCount);
     FVkPipeline* m_TransparentPipeline{nullptr};
-    FVkPipeline* createTransparentPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
-                                           VkSampleCountFlagBits samplesCount);
+    FVkPipeline* createTransparentPipeline(FVkShaderProgram& program, VkSampleCountFlagBits samplesCount);
 
     FVkPipeline* m_ShadowPipeline{nullptr};
-    FVkPipeline* createShadowPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pGeometryInfo,
-                                      Fleur::Graphics::SFLShaderBytecode pFragmentInfo, VkSampleCountFlagBits samplesCount);
-    FVkPipeline* createGBufferPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo);
-    FVkPipeline* createDeferredLightingPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo);
-    FVkPipeline* createGraphicsPipeline(const char* shaderKey, Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
-                                        const vk::GetPipelineInfo& pipelineInfo, Fleur::Graphics::SFLShaderBytecode pGeometryInfo = {});
+    FVkPipeline* createShadowPipeline(FVkShaderProgram& program, VkSampleCountFlagBits samplesCount);
+    FVkPipeline* createGBufferPipeline(FVkShaderProgram& program);
+    FVkPipeline* createDeferredLightingPipeline(FVkShaderProgram& program);
+
+    // Returns the program for this set of stages, building modules and layout on first
+    // request. Null if reflection failed. The key is derived from the stage file names, so
+    // two call sites naming the same modules get the same program.
+    FVkShaderProgram* getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages);
 
     struct FrameSceneResources
     {
@@ -160,15 +162,14 @@ struct backend::impl
     VkDescriptorSet m_ShadowMapOffsetDescriptorSet{VK_NULL_HANDLE};
     VkDescriptorSet m_OverlayShadowMapDescriptorSet{VK_NULL_HANDLE};
 
-    std::shared_ptr<FVkPipelineLayout> m_OpaquePipelineLayout;
-    std::shared_ptr<FVkPipelineLayout> m_ShadowPipelineLayout;
-    std::shared_ptr<FVkPipelineLayout> m_GBufferPipelineLayout;
-    std::shared_ptr<FVkPipelineLayout> m_DeferredLightingPipelineLayout;
-    bool m_OpaqueDescriptorSetsInitialized{false};
+    // Non-owning, like the FVkPipeline* above: these point at the layout member of the
+    // program they were reflected from.
+    const FVkPipelineLayout* m_OpaquePipelineLayout{nullptr};
+    const FVkPipelineLayout* m_ShadowPipelineLayout{nullptr};
+    const FVkPipelineLayout* m_GBufferPipelineLayout{nullptr};
+    const FVkPipelineLayout* m_DeferredLightingPipelineLayout{nullptr};
     vk::abstraction::DescriptorAllocator m_GBufferMaterialDescriptors;
     bool m_GBufferMaterialDescriptorsInitialized{false};
-    FVkPipelineCache m_PipelineCache;
-    std::unordered_map<std::string, std::shared_ptr<FVkPipelineLayout>> m_PipelineLayouts;
     struct Frame
     {
         FVkCommandPool m_CommandPools;
@@ -353,7 +354,10 @@ struct backend::impl
     void createFloor(AssetID texture, SFLShaderStages shaderStages, float height);
     void setFloor(AssetID texture, float height);
 
-    std::unordered_map<std::string, vk::FVkShader> m_ShaderMap;
+    // Owns every shader program: its modules, the layout reflected from them, and the
+    // pipelines built from that pair. Node-based on purpose — the FVkPipeline* and
+    // FVkPipelineLayout* below point inside these programs.
+    std::unordered_map<std::string, FVkShaderProgram> m_ShaderPrograms;
 
     void createPass(EFLPassKind kind, SFLShaderStages shaderStages);
     void updateGBufferLightingDescriptorSet();

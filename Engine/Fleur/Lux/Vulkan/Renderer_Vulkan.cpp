@@ -118,46 +118,22 @@ void vk::backend::ConfigureDebugDraw(const SFLDebugDrawShaders& shaders)
 {
     if (!pImpl->m_DebugDraw->IsInitialized())
     {
-        const auto primitivesVertex = pImpl->shaderInfo(shaders.primitives.vertex);
-        const auto primitivesFragment = pImpl->shaderInfo(shaders.primitives.fragment);
-        const auto geometryVertex = pImpl->shaderInfo(shaders.geometry.vertex);
-        const auto geometryFragment = pImpl->shaderInfo(shaders.geometry.fragment);
-        vk::ShaderCreateInfo primitivesShaderCreateInfo{.pVertexData = primitivesVertex.shaderCode,
-                                                        .vertexSize = primitivesVertex.sizeBytes,
-                                                        .pFragmentData = primitivesFragment.shaderCode,
-                                                        .fragmentSize = primitivesFragment.sizeBytes};
-        vk::ShaderCreateInfo geometryShaderCreateInfo{.pVertexData = geometryVertex.shaderCode,
-                                                      .vertexSize = geometryVertex.sizeBytes,
-                                                      .pFragmentData = geometryFragment.shaderCode,
-                                                      .fragmentSize = geometryFragment.sizeBytes};
+        FVkShaderProgram* primitivesProgram = pImpl->getOrCreateShaderProgram(shaders.primitives);
+        FVkShaderProgram* geometryProgram = pImpl->getOrCreateShaderProgram(shaders.geometry);
 
-        auto& primitivesShader = pImpl->m_ShaderMap.try_emplace("DebugPrimitives").first->second;
-        if (!primitivesShader.isInitialized())
-            primitivesShader.Init(pImpl->m_Device->GetLogicalDevice(), primitivesShaderCreateInfo);
-
-        auto& geometryShader = pImpl->m_ShaderMap.try_emplace("DebugGeometry").first->second;
-        if (!geometryShader.isInitialized())
-            geometryShader.Init(pImpl->m_Device->GetLogicalDevice(), geometryShaderCreateInfo);
-        pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), &primitivesShader, &geometryShader, pImpl->m_TextureDescriptorSet,
-                                   pImpl->m_MultisampledRenderTarget->GetSamplesCount(), FindDepthFormat(pImpl->m_Device->GetPhysicalDevice()),
+        pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), primitivesProgram, geometryProgram, pImpl->m_TextureDescriptorSet,
+                                   pImpl->m_MultisampledRenderTarget->GetSamplesCount(), pImpl->m_Device->GetDepthFormat(),
                                    pImpl->m_FramesInFlight);
     }
 }
 void vk::backend::ConfigureOverlay(SFLShaderStages shaderStages)
 {
-    const auto vertex = pImpl->shaderInfo(shaderStages.vertex);
-    const auto fragment = pImpl->shaderInfo(shaderStages.fragment);
-    vk::ShaderCreateInfo overlayShaderCreateInfo{
-        .pVertexData = vertex.shaderCode, .vertexSize = vertex.sizeBytes, .pFragmentData = fragment.shaderCode, .fragmentSize = fragment.sizeBytes};
-
-    auto& overlayShader = pImpl->m_ShaderMap.try_emplace("Overlay").first->second;
-    if (!overlayShader.isInitialized())
-        overlayShader.Init(pImpl->m_Device->GetLogicalDevice(), overlayShaderCreateInfo);
+    FVkShaderProgram* overlayProgram = pImpl->getOrCreateShaderProgram(shaderStages);
 
     if (!pImpl->m_OverlayPass->IsInitialized())
         return;
 
-    pImpl->m_OverlayPass->SetShader(&overlayShader);
+    pImpl->m_OverlayPass->SetProgram(overlayProgram);
 
     const VkDescriptorSetLayout shadowMapLayout = pImpl->m_OverlayPass->GetShadowMapSetLayout();
     VkDescriptorSetAllocateInfo shadowMapAllocateInfo{
@@ -352,7 +328,7 @@ vk::backend::impl::impl(bool enableValidation,
 
     m_OverlayPass = std::make_unique<FVkOverlayPass>();
     m_OverlayPass->Create(m_Device.get(), m_Swapchain.get(), m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_MultisampledRenderTarget->GetSamplesCount(),
-                          FindDepthFormat(m_Device->GetPhysicalDevice()), m_FramesInFlight);
+                          m_Device->GetDepthFormat(), m_FramesInFlight);
 
     m_DebugDraw = std::make_unique<FVkDebugDraw>();
 
@@ -361,7 +337,7 @@ vk::backend::impl::impl(bool enableValidation,
                                     m_ImmediateCommandPool->GetCommandPool(), m_Device->GetGraphicsQueue(), 3);
 
     m_PointLightShadowMaps.Create(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), kPointLightShadowMapResolution,
-                                  FindDepthFormat(m_Device->GetPhysicalDevice()), m_Device->GetDescriptorCapabilities());
+                                  m_Device->GetDepthFormat(), m_Device->GetDescriptorCapabilities());
 
     m_GBuffer = std::make_unique<FVkGBuffer>(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), swapchainExtent.width,
                                              swapchainExtent.height);
@@ -392,10 +368,22 @@ vk::backend::impl::~impl()
     // 3. DescriptorSet & DescriptorPool & Descriptor set layout
     vkDestroyDescriptorPool(m_Device->GetLogicalDevice(), m_DescriptorPool, nullptr);
 
-    // 4. Pipeline
-    // Pipelines are borrowed from backend-owned FVkPipelineCache instances.
-
-    // Descriptor-set layouts must outlive pipeline layouts, but be destroyed before the device.
+    // 4. Pipelines, pipeline layouts, descriptor-set layouts and shader modules
+    //
+    // All of them live inside the shader programs. Clearing the map here rather than leaving
+    // it to the member destructor matters: members are destroyed after this body runs, which
+    // is after m_Device.reset() below, and destroying Vulkan objects with a dead device is
+    // undefined. m_TextureMap below is cleared for the same reason.
+    m_ShaderPrograms.clear();
+    m_OpaquePipeline = nullptr;
+    m_TransparentPipeline = nullptr;
+    m_ShadowPipeline = nullptr;
+    m_GBufferPipeline = nullptr;
+    m_DeferredLightingPipeline = nullptr;
+    m_OpaquePipelineLayout = nullptr;
+    m_ShadowPipelineLayout = nullptr;
+    m_GBufferPipelineLayout = nullptr;
+    m_DeferredLightingPipelineLayout = nullptr;
 
     // 5. Swapchain & Framebuffers & swapchain image views
 
@@ -572,59 +560,50 @@ Fleur::Graphics::SFLShaderBytecode vk::backend::impl::shaderInfo(std::string_vie
 }
 
 
-FVkPipeline* vk::backend::impl::createGraphicsPipeline(const char* shaderKey, Fleur::Graphics::SFLShaderBytecode pVertexInfo,
-                                                       Fleur::Graphics::SFLShaderBytecode pFragmentInfo, const vk::GetPipelineInfo& pipelineInfo,
-                                                       Fleur::Graphics::SFLShaderBytecode pGeometryInfo)
+FVkShaderProgram* vk::backend::impl::getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages)
 {
-    vk::ShaderCreateInfo shaderCreateInfo{.pVertexData = pVertexInfo.shaderCode,
-                                          .vertexSize = pVertexInfo.sizeBytes,
-                                          .pGeometryData = pGeometryInfo.shaderCode,
-                                          .geometrySize = pGeometryInfo.sizeBytes,
-                                          .pFragmentData = pFragmentInfo.shaderCode,
-                                          .fragmentSize = pFragmentInfo.sizeBytes};
+    assert(!stages.vertex.empty());
+    assert(!stages.fragment.empty());
 
-    auto& shader = m_ShaderMap.try_emplace(shaderKey).first->second;
-    if (!shader.isInitialized())
-        shader.Init(m_Device->GetLogicalDevice(), shaderCreateInfo);
-    if (!shader.isInitialized())
+    // The key is the stage file names in a fixed order — vertex, geometry, fragment — so the
+    // same set of modules is the same program whichever call site asks, and the order the
+    // caller happened to list them in does not matter.
+    std::string key(stages.vertex);
+    key += '|';
+    key += stages.geometry;
+    key += '|';
+    key += stages.fragment;
+
+    auto [it, inserted] = m_ShaderPrograms.try_emplace(std::move(key));
+    if (it->second.IsInitialized())
+        return &it->second;
+
+    const auto vertex = shaderInfo(stages.vertex);
+    const auto fragment = shaderInfo(stages.fragment);
+    const auto geometry = stages.geometry.empty() ? Fleur::Graphics::SFLShaderBytecode{} : shaderInfo(stages.geometry);
+
+    const vk::ShaderCreateInfo shaderCreateInfo{.pVertexData = vertex.shaderCode,
+                                                .vertexSize = vertex.sizeBytes,
+                                                .pGeometryData = geometry.shaderCode,
+                                                .geometrySize = geometry.sizeBytes,
+                                                .pFragmentData = fragment.shaderCode,
+                                                .fragmentSize = fragment.sizeBytes};
+
+    if (!it->second.Init(m_Device->GetLogicalDevice(), shaderCreateInfo, m_Device->GetDescriptorCapabilities()))
     {
-        FL_CORE_ERROR("[Vulkan] Shader '{}' failed reflection; pipeline creation skipped", shaderKey);
+        // A program that failed reflection must not stay in the map: the next caller would
+        // find it, take it for ready, and build pipelines against an empty layout.
+        FL_CORE_ERROR("[Vulkan] Shader program '{}' failed reflection; pipeline creation skipped", it->first);
+        m_ShaderPrograms.erase(it);
         return nullptr;
     }
-
-    auto& reflectedLayout = m_PipelineLayouts[shaderKey];
-    if (!reflectedLayout)
-    {
-        reflectedLayout = std::make_shared<FVkPipelineLayout>();
-        reflectedLayout->Init(m_Device->GetLogicalDevice(), shader, m_Device->GetDescriptorCapabilities());
-    }
-
-    if (std::string_view(shaderKey) == "opaque")
-    {
-        m_OpaquePipelineLayout = reflectedLayout;
-        initializeOpaqueDescriptorSets();
-    }
-    else if (std::string_view(shaderKey) == "shadow")
-    {
-        m_ShadowPipelineLayout = reflectedLayout;
-    }
-    else if (std::string_view(shaderKey) == "gbuffer")
-    {
-        m_GBufferPipelineLayout = reflectedLayout;
-    }
-    else if (std::string_view(shaderKey) == "deferredLighting")
-    {
-        m_DeferredLightingPipelineLayout = reflectedLayout;
-    }
-
-    return &m_PipelineCache.Get(shader, pipelineInfo, reflectedLayout);
+    return &it->second;
 }
 
-FVkPipeline* vk::backend::impl::createOpaquePipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
-                                                     VkSampleCountFlagBits samplesCount)
+FVkPipeline* vk::backend::impl::createOpaquePipeline(FVkShaderProgram& program, VkSampleCountFlagBits samplesCount)
 {
-    vk::GetPipelineInfo pipelineInfo{};
-    pipelineInfo.blendEnable = false;
+    FGraphicsPipelineState pipelineInfo{};
+    pipelineInfo.blendEnable = true;
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
     pipelineInfo.depthTestEnable = true;
@@ -633,15 +612,14 @@ FVkPipeline* vk::backend::impl::createOpaquePipeline(Fleur::Graphics::SFLShaderB
     pipelineInfo.samplesCount = samplesCount;
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     pipelineInfo.colorFormat = m_Swapchain->GetImageFormat();
-    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = m_Device->GetDepthFormat();
 
-    return createGraphicsPipeline("opaque", pVertexInfo, pFragmentInfo, pipelineInfo);
+    return &program.GetPipeline(pipelineInfo);
 }
 
-FVkPipeline* vk::backend::impl::createTransparentPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo,
-                                                          VkSampleCountFlagBits samplesCount)
+FVkPipeline* vk::backend::impl::createTransparentPipeline(FVkShaderProgram& program, VkSampleCountFlagBits samplesCount)
 {
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.blendEnable = true;
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
@@ -651,15 +629,14 @@ FVkPipeline* vk::backend::impl::createTransparentPipeline(Fleur::Graphics::SFLSh
     pipelineInfo.samplesCount = samplesCount;
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     pipelineInfo.colorFormat = m_Swapchain->GetImageFormat();
-    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = m_Device->GetDepthFormat();
 
-    return createGraphicsPipeline("opaque", pVertexInfo, pFragmentInfo, pipelineInfo);
+    return &program.GetPipeline(pipelineInfo);
 }
 
-FVkPipeline* vk::backend::impl::createShadowPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pGeometryInfo,
-                                                     Fleur::Graphics::SFLShaderBytecode pFragmentInfo, VkSampleCountFlagBits samplesCount)
+FVkPipeline* vk::backend::impl::createShadowPipeline(FVkShaderProgram& program, VkSampleCountFlagBits samplesCount)
 {
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.blendEnable = false;
 
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
@@ -677,7 +654,7 @@ FVkPipeline* vk::backend::impl::createShadowPipeline(Fleur::Graphics::SFLShaderB
     // Depth-only dynamic rendering.
     pipelineInfo.colorAttachmentCount = 0;
     pipelineInfo.colorFormat = VK_FORMAT_UNDEFINED;
-    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = m_Device->GetDepthFormat();
 
     // Shadow bias. Values are starting points, tune later.
     pipelineInfo.depthBiasEnable = true;
@@ -685,43 +662,36 @@ FVkPipeline* vk::backend::impl::createShadowPipeline(Fleur::Graphics::SFLShaderB
     pipelineInfo.depthBiasClamp = 0.0f;
     pipelineInfo.depthBiasSlopeFactor = 1.75f;
 
-    return createGraphicsPipeline("shadow", pVertexInfo, pFragmentInfo, pipelineInfo, pGeometryInfo);
+    return &program.GetPipeline(pipelineInfo);
 }
 
-FVkPipeline* vk::backend::impl::createGBufferPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo)
+FVkPipeline* vk::backend::impl::createGBufferPipeline(FVkShaderProgram& program)
 {
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.blendEnable = false;
     pipelineInfo.depthTestEnable = true;
     pipelineInfo.depthWriteEnable = true;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
     pipelineInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    pipelineInfo.samplesCount = VK_SAMPLE_COUNT_1_BIT;
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    pipelineInfo.colorAttachmentCount = 3;
-    pipelineInfo.colorFormats[0] = VK_FORMAT_R16G16B16A16_SFLOAT;
-    pipelineInfo.colorFormats[1] = VK_FORMAT_R16G16B16A16_SFLOAT;
-    pipelineInfo.colorFormats[2] = VK_FORMAT_R8G8B8A8_UNORM;
-    pipelineInfo.depthFormat = FindDepthFormat(m_Device->GetPhysicalDevice());
+    pipelineInfo.depthFormat = m_Device->GetDepthFormat();
 
-    FVkPipeline* pipeline = createGraphicsPipeline("gbuffer", pVertexInfo, pFragmentInfo, pipelineInfo);
+    // Formats and sample count come from the attachments this pass draws into. Repeating them
+    // here would let the two drift apart, and the only report would be a validation error on
+    // the first draw.
+    assert(m_GBuffer != nullptr);
+    const auto gbufferFormats = m_GBuffer->GetColorFormats();
+    pipelineInfo.colorAttachmentCount = FVkGBuffer::kColorAttachmentCount;
+    std::copy(gbufferFormats.begin(), gbufferFormats.end(), pipelineInfo.colorFormats.begin());
+    pipelineInfo.samplesCount = m_GBuffer->GetSamplesCount();
 
-    if (!m_GBufferMaterialDescriptorsInitialized)
-    {
-        std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolSizes{{
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2},  // diffuse + specular per primitive
-        }};
-        m_GBufferMaterialDescriptors.init(m_Device->GetLogicalDevice(), 1024, poolSizes);
-        m_GBufferMaterialDescriptorsInitialized = true;
-    }
-
-    return pipeline;
+    return &program.GetPipeline(pipelineInfo);
 }
 
-FVkPipeline* vk::backend::impl::createDeferredLightingPipeline(Fleur::Graphics::SFLShaderBytecode pVertexInfo, Fleur::Graphics::SFLShaderBytecode pFragmentInfo)
+FVkPipeline* vk::backend::impl::createDeferredLightingPipeline(FVkShaderProgram& program)
 {
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.blendEnable = false;
     pipelineInfo.depthTestEnable = false;
     pipelineInfo.depthWriteEnable = false;
@@ -731,7 +701,7 @@ FVkPipeline* vk::backend::impl::createDeferredLightingPipeline(Fleur::Graphics::
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     pipelineInfo.colorFormat = m_Swapchain->GetImageFormat();
     pipelineInfo.depthFormat = VK_FORMAT_UNDEFINED;
-    return createGraphicsPipeline("deferredLighting", pVertexInfo, pFragmentInfo, pipelineInfo);
+    return &program.GetPipeline(pipelineInfo);
 }
 
 void vk::backend::impl::createTextureDescriptorPool()
@@ -1043,25 +1013,13 @@ void vk::backend::impl::createSkybox(AssetID id, SFLShaderStages shaderStages)
     if (m_Skybox)
         return;
 
-    assert(!shaderStages.vertex.empty());
-    assert(!shaderStages.fragment.empty());
-
-    const auto vertex = shaderInfo(shaderStages.vertex);
-    const auto fragment = shaderInfo(shaderStages.fragment);
-    vk::ShaderCreateInfo shaderCreateInfo{
-        .pVertexData = vertex.shaderCode, .vertexSize = vertex.sizeBytes, .pFragmentData = fragment.shaderCode, .fragmentSize = fragment.sizeBytes};
-
-    auto& skyboxShader = m_ShaderMap.try_emplace("skybox").first->second;
-    skyboxShader.Init(m_Device->GetLogicalDevice(), shaderCreateInfo);
-    if (!skyboxShader.isInitialized())
-    {
-        FL_CORE_ERROR("[Vulkan] Skybox shader failed reflection; skybox creation skipped");
+    FVkShaderProgram* skyboxProgram = getOrCreateShaderProgram(shaderStages);
+    if (!skyboxProgram)
         return;
-    }
 
     m_Skybox = std::make_unique<FVkSkybox>();
-    m_Skybox->Create(m_Device.get(), m_Swapchain.get(), m_FallbackCubemapTexture->GetImageView(), &skyboxShader, m_MultisampledRenderTarget->GetSamplesCount(),
-                     FindDepthFormat(m_Device->GetPhysicalDevice()));
+    m_Skybox->Create(m_Device.get(), m_Swapchain.get(), m_FallbackCubemapTexture->GetImageView(), skyboxProgram, m_MultisampledRenderTarget->GetSamplesCount(),
+                     m_Device->GetDepthFormat());
 }
 void vk::backend::impl::setSkybox(AssetID id)
 {
@@ -1073,19 +1031,9 @@ void vk::backend::impl::createFloor(AssetID texture, SFLShaderStages shaderStage
     if (m_Floor)
         return;
 
-    assert(!shaderStages.vertex.empty() && !shaderStages.fragment.empty());
-
-    const auto vertex = shaderInfo(shaderStages.vertex);
-    const auto fragment = shaderInfo(shaderStages.fragment);
-    vk::ShaderCreateInfo shaderCreateInfo{
-        .pVertexData = vertex.shaderCode, .vertexSize = vertex.sizeBytes, .pFragmentData = fragment.shaderCode, .fragmentSize = fragment.sizeBytes};
-    auto& floorShader = m_ShaderMap.try_emplace("floor").first->second;
-    floorShader.Init(m_Device->GetLogicalDevice(), shaderCreateInfo);
-    if (!floorShader.isInitialized())
-    {
-        FL_CORE_ERROR("[Vulkan] Floor shader failed reflection; floor creation skipped");
+    FVkShaderProgram* floorProgram = getOrCreateShaderProgram(shaderStages);
+    if (!floorProgram)
         return;
-    }
 
     m_FloorTextureIdx = texture;
     m_Floor = std::make_unique<FVkFloor>();
@@ -1093,8 +1041,8 @@ void vk::backend::impl::createFloor(AssetID texture, SFLShaderStages shaderStage
     if (m_TextureMap.find(texture) == m_TextureMap.end())
         idx = m_FallbackTextureIdx;
 
-    m_Floor->Create(m_Device.get(), m_Swapchain.get(), &floorShader, m_TextureMap[idx].GetImageView(), height, m_MultisampledRenderTarget->GetSamplesCount(),
-                    FindDepthFormat(m_Device->GetPhysicalDevice()));
+    m_Floor->Create(m_Device.get(), m_Swapchain.get(), floorProgram, m_TextureMap[idx].GetImageView(), height, m_MultisampledRenderTarget->GetSamplesCount(),
+                    m_Device->GetDepthFormat());
 }
 
 void vk::backend::impl::setFloor(AssetID texture, float height)
@@ -1105,22 +1053,35 @@ void vk::backend::impl::setFloor(AssetID texture, float height)
 
 void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStages)
 {
-    const auto vertex = shaderInfo(shaderStages.vertex);
-    const auto fragment = shaderInfo(shaderStages.fragment);
+    FVkShaderProgram* program = getOrCreateShaderProgram(shaderStages);
+    if (!program)
+        return;
 
     if (kind == EFLPassKind::Opaque)
     {
         // TODO if pipeline already exists, need to release it
-        m_OpaquePipeline = createOpaquePipeline(vertex, fragment, m_MultisampledRenderTarget->GetSamplesCount());
-        m_TransparentPipeline = createTransparentPipeline(vertex, fragment, m_MultisampledRenderTarget->GetSamplesCount());
+        // Both pipelines come from this one program: opaque and transparent are the same
+        // modules and differ only in depthWriteEnable.
+        m_OpaquePipeline = createOpaquePipeline(*program, m_MultisampledRenderTarget->GetSamplesCount());
+        m_TransparentPipeline = createTransparentPipeline(*program, m_MultisampledRenderTarget->GetSamplesCount());
+        m_OpaquePipelineLayout = &program->GetLayout();
+        initializeOpaqueDescriptorSets();
     }
     else if (kind == EFLPassKind::Deferred)
     {
-        m_GBufferPipeline = createGBufferPipeline(vertex, fragment);
+        m_GBufferPipeline = createGBufferPipeline(*program);
+        m_GBufferPipelineLayout = &program->GetLayout();
+
+        std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolSizes{{
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2},  // diffuse + specular per primitive
+        }};
+        m_GBufferMaterialDescriptors.init(m_Device->GetLogicalDevice(), 1024, poolSizes);
+        m_GBufferMaterialDescriptorsInitialized = true;
     }
     else if (kind == EFLPassKind::DeferredLighting)
     {
-        m_DeferredLightingPipeline = createDeferredLightingPipeline(vertex, fragment);
+        m_DeferredLightingPipeline = createDeferredLightingPipeline(*program);
+        m_DeferredLightingPipelineLayout = &program->GetLayout();
 
         const VkDescriptorSetLayout layout = m_DeferredLightingPipelineLayout->GetSetLayout(1);
         VkDescriptorSetAllocateInfo allocInfo{
@@ -1133,7 +1094,7 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
 
 void vk::backend::impl::createDepthAttachment(FVkTexture& texture, VkExtent2D extent, VkSampleCountFlagBits samples, bool sampled, uint32_t layerCount)
 {
-    const VkFormat format = FindDepthFormat(m_Device->GetPhysicalDevice());
+    const VkFormat format = m_Device->GetDepthFormat();
     const FVkTextureDesc desc = FVkTextureDesc::DepthTarget(extent, format, samples, sampled, layerCount);
 
     const FVkTextureContext textureContext{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()};
@@ -1162,13 +1123,14 @@ void vk::backend::impl::updateGBufferLightingDescriptorSet()
 
 void vk::backend::impl::createShadowPass(EFLShadowPassKind kind, SFLShaderStages shaderStages)
 {
-    const auto vertex = shaderInfo(shaderStages.vertex);
-    const auto fragment = shaderInfo(shaderStages.fragment);
+    FVkShaderProgram* program = getOrCreateShaderProgram(shaderStages);
+    if (!program)
+        return;
 
     if (kind == EFLShadowPassKind::Directional)
     {
-        const auto geometry = shaderInfo(shaderStages.geometry);
-        m_ShadowPipeline = createShadowPipeline(vertex, geometry, fragment, VK_SAMPLE_COUNT_1_BIT);
+        m_ShadowPipeline = createShadowPipeline(*program, VK_SAMPLE_COUNT_1_BIT);
+        m_ShadowPipelineLayout = &program->GetLayout();
 
         for (Frame& frame : m_Frames)
         {
@@ -1183,24 +1145,7 @@ void vk::backend::impl::createShadowPass(EFLShadowPassKind kind, SFLShaderStages
     }
     else if (kind == EFLShadowPassKind::PointLight)
     {
-        const auto geometry = shaderInfo(shaderStages.geometry);
-        vk::ShaderCreateInfo shaderCreateInfo{.pVertexData = vertex.shaderCode,
-                                              .vertexSize = vertex.sizeBytes,
-                                              .pGeometryData = geometry.shaderCode,
-                                              .geometrySize = geometry.sizeBytes,
-                                              .pFragmentData = fragment.shaderCode,
-                                              .fragmentSize = fragment.sizeBytes};
-
-        auto& pointLightShadowShader = m_ShaderMap.try_emplace("PointLightShadow").first->second;
-        if (!pointLightShadowShader.isInitialized())
-            pointLightShadowShader.Init(m_Device->GetLogicalDevice(), shaderCreateInfo);
-        if (!pointLightShadowShader.isInitialized())
-        {
-            FL_CORE_ERROR("[Vulkan] Point-light shadow shader failed reflection; shadow pipeline creation skipped");
-            return;
-        }
-
-        m_PointLightShadowMaps.CreatePipeline(pointLightShadowShader);
+        m_PointLightShadowMaps.CreatePipeline(*program);
     }
 }
 
@@ -1720,9 +1665,6 @@ void vk::backend::impl::SubmitFrame()
 
 void vk::backend::impl::initializeOpaqueDescriptorSets()
 {
-    if (m_OpaqueDescriptorSetsInitialized)
-        return;
-
     assert(m_OpaquePipelineLayout != nullptr);
 
     createTextureDescriptorPool();
@@ -1749,7 +1691,6 @@ void vk::backend::impl::initializeOpaqueDescriptorSets()
     updateTextureDescriptorSet(m_TextureDescriptorSet, m_FallbackTextureIdx, m_TextureMap[m_FallbackTextureIdx].GetImageView(), m_ImageSampler);
     updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_Frames.front().m_DirectionalLightShadowMap.GetImageView(),
                                m_ShadowMapSampler);
-    m_OpaqueDescriptorSetsInitialized = true;
 }
 
 bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frameData)

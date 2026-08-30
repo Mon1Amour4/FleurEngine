@@ -10,9 +10,7 @@
 #include "FVkCommand.h"
 #include "FVkDevice.h"
 #include "FVkPipeline.h"
-#include "FVkPipelineCache.h"
-#include "FVkPipelineLayout.h"
-#include "FVkShader.h"
+#include "FVkShaderProgram.h"
 #include "FVkSwapchain.h"
 
 struct OverlayVertex
@@ -35,7 +33,7 @@ public:
 
     void Create(const FVkDevice* device, const FVkSwapchain* swapchain, VkDescriptorSet texturesDescriptorSet,
                 uint32_t shadowMapTextureSlot, VkSampleCountFlagBits sampleCount, VkFormat depthFormat, uint32_t framesInFlight);
-    void SetShader(vk::FVkShader* overlayShader);
+    void SetProgram(FVkShaderProgram* overlayProgram);
     void SetShadowMapDescriptorSet(VkDescriptorSet descriptorSet)
     {
         m_ShadowMapDescriptorSet = descriptorSet;
@@ -46,7 +44,7 @@ public:
     }
     VkDescriptorSetLayout GetShadowMapSetLayout() const
     {
-        return m_PipelineLayout ? m_PipelineLayout->GetSetLayout(1) : VK_NULL_HANDLE;
+        return m_Program ? m_Program->GetSetLayout(1) : VK_NULL_HANDLE;
     }
 
     void AddQuad(Fleur::Vec2 a, Fleur::Vec2 b, Fleur::Vec2 c, Fleur::Vec2 d, Fleur::Vec4 color);
@@ -83,10 +81,8 @@ private:
     FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkPhysicalDevice m_PhysicalDevice{nullptr};
 
-    vk::FVkShader* m_Shader{nullptr};
-    FVkPipeline* m_Pipeline{nullptr}; // borrowed from m_PipelineCache
-    std::shared_ptr<FVkPipelineLayout> m_PipelineLayout;
-    FVkPipelineCache m_PipelineCache;
+    FVkShaderProgram* m_Program{nullptr};
+    FVkPipeline* m_Pipeline{nullptr};  // borrowed from m_Program
     VkDescriptorSet m_TexturesDescriptorSet{VK_NULL_HANDLE};
     VkDescriptorSet m_ShadowMapDescriptorSet{VK_NULL_HANDLE};
     int32_t m_ShadowMapLayer{0};

@@ -31,16 +31,16 @@ void FVkOverlayPass::Create(const FVkDevice* device, const FVkSwapchain* swapcha
     m_Initialized = true;
 }
 
-void FVkOverlayPass::SetShader(vk::FVkShader* overlayShader)
+void FVkOverlayPass::SetProgram(FVkShaderProgram* overlayProgram)
 {
-    m_Shader = overlayShader;
+    m_Program = overlayProgram;
 
     m_Pipeline = nullptr;
 
-    if (!m_Shader)
+    if (!m_Program)
         return;
 
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.blendEnable = true;
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_ALWAYS;
@@ -52,9 +52,7 @@ void FVkOverlayPass::SetShader(vk::FVkShader* overlayShader)
     pipelineInfo.colorFormat = m_ColorFormat;
     pipelineInfo.depthFormat = m_DepthFormat;
 
-    m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, *m_Shader, m_DescriptorCapabilities);
-    m_Pipeline = &m_PipelineCache.Get(*m_Shader, pipelineInfo, m_PipelineLayout);
+    m_Pipeline = &m_Program->GetPipeline(pipelineInfo);
     assert(m_Pipeline);
 }
 

@@ -144,7 +144,10 @@ public:
     // ---------- Sync ----------
     /// Loads a model immediately and returns an asset with a valid handle.
     ModelAsset LoadModel(std::string_view path);
-    ShaderAsset LoadShader(std::string_view name, std::string_view path);
+    /// Reads the .spv and stores it in the shader registry under its logical name. Shaders
+    /// are reached by name through GetShaderRegistry, never by AssetID, so no handle is
+    /// returned.
+    bool LoadShader(std::string_view name, std::string_view path);
     const Fleur::Graphics::ShaderRegistry& GetShaderRegistry() const
     {
         return m_ShaderRegistry;
@@ -171,17 +174,7 @@ public:
         if (name.empty())
             return Asset<T>({{}, nullptr});
 
-        if constexpr (std::is_same_v<T, Fleur::Graphics::Shader>)
-        {
-            const std::string key{name};
-            if (auto idIt = m_ShaderMapString.find(key); idIt != m_ShaderMapString.end())
-            {
-                if (auto shaderIt = m_ShaderMap.find(idIt->second); shaderIt != m_ShaderMap.end())
-                    return Fleur::Asset<T>{{idIt->second, 1}, &shaderIt->second};
-            }
-            return Asset<T>({{}, nullptr});
-        }
-        else if constexpr (std::is_same_v<T, Fleur::Graphics::Image2D>)
+        if constexpr (std::is_same_v<T, Fleur::Graphics::Image2D>)
         {
             return m_Image2DCache.Get(name);
         }
@@ -207,12 +200,7 @@ public:
         if (!handle.IsValid())
             return Asset<T>({{}, nullptr});
 
-        if constexpr (std::is_same_v<T, Fleur::Graphics::Shader>)
-        {
-            if (auto it = m_ShaderMap.find(handle.id); it != m_ShaderMap.end())
-                return Fleur::Asset<T>{handle, &it->second};
-        }
-        else if constexpr (std::is_same_v<T, Fleur::Graphics::Image2D>)
+        if constexpr (std::is_same_v<T, Fleur::Graphics::Image2D>)
         {
             return m_Image2DCache.Get(handle);
         }
@@ -291,8 +279,6 @@ private:
     std::atomic_bool m_Stopping{false};
     std::atomic<uint32_t> m_InFlightTasks{0};
 
-    std::unordered_map<std::string, AssetID> m_ShaderMapString;
-    std::unordered_map<AssetID, Fleur::Graphics::Shader> m_ShaderMap;
     Fleur::Graphics::ShaderRegistry m_ShaderRegistry;
 
     Fleur::AssetCache<Fleur::Graphics::Image2D> m_Image2DCache;

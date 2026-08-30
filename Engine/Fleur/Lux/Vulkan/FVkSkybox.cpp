@@ -61,7 +61,7 @@ FVkSkybox::FVkSkybox()
     , m_Sampler(nullptr)
     , m_SkyboxDescriptorPool(nullptr)
     , m_SkyboxDescriptorSet(nullptr)
-    , m_SkyboxShader(nullptr)
+    , m_SkyboxProgram(nullptr)
     , m_VertexBuffer(nullptr)
     , m_ColorFormat(VK_FORMAT_UNDEFINED)
     , m_DepthFormat(VK_FORMAT_UNDEFINED)
@@ -83,13 +83,13 @@ FVkSkybox::~FVkSkybox()
         vkDestroySampler(m_Device, m_Sampler, nullptr);
 }
 
-void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, VkImageView imageView, vk::FVkShader* skyboxShader,
+void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, VkImageView imageView, FVkShaderProgram* skyboxProgram,
                        VkSampleCountFlagBits sampleCount, VkFormat depthFormat)
 {
     m_Device = device->GetLogicalDevice();
     m_DescriptorCapabilities = device->GetDescriptorCapabilities();
     m_PhysicalDevice = device->GetPhysicalDevice();
-    m_SkyboxShader = skyboxShader;
+    m_SkyboxProgram = skyboxProgram;
     m_ColorFormat = swapchain->GetImageFormat();
     m_Extent = swapchain->GetSwapchainExtent();
     m_DefaultViewport = {.x = 0, .y = 0, .width = (float)m_Extent.width, .height = (float)m_Extent.height, .minDepth = 0, .maxDepth = 1.0f};
@@ -102,7 +102,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
 
     // 1. Pipeline
 
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
     pipelineInfo.depthCompareOp = VK_COMPARE_OP_ALWAYS;
     pipelineInfo.depthTestEnable = false;
@@ -113,9 +113,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
     pipelineInfo.colorFormat = m_ColorFormat;
     pipelineInfo.depthFormat = m_DepthFormat;
 
-    m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, *m_SkyboxShader, m_DescriptorCapabilities);
-    m_Pipeline = &m_PipelineCache.Get(*m_SkyboxShader, pipelineInfo, m_PipelineLayout);
+    m_Pipeline = &m_SkyboxProgram->GetPipeline(pipelineInfo);
     // 3. Descriptor pool
     createSkyboxDescriptorPool();
     // 4. Sampler
@@ -182,7 +180,7 @@ void FVkSkybox::createSkyboxSampler()
 }
 void FVkSkybox::createSkyboxDescriptorSet(VkImageView imageView)
 {
-    const VkDescriptorSetLayout skyboxDescriptorSetLayout = m_PipelineLayout->GetSetLayout(0);
+    const VkDescriptorSetLayout skyboxDescriptorSetLayout = m_SkyboxProgram->GetSetLayout(0);
     assert(skyboxDescriptorSetLayout != VK_NULL_HANDLE);
     VkDescriptorSetAllocateInfo skyboxDescriptorSetAllocInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                                              .descriptorPool = m_SkyboxDescriptorPool,

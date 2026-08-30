@@ -13,15 +13,15 @@ FVkDebugDraw::~FVkDebugDraw()
     m_PointBuffers.shrink_to_fit();
 }
 
-void FVkDebugDraw::Create(const FVkDevice* device, const FVkSwapchain* swapchain, vk::FVkShader* primitivesShader, vk::FVkShader* geometryShader,
+void FVkDebugDraw::Create(const FVkDevice* device, const FVkSwapchain* swapchain, FVkShaderProgram* primitivesProgram, FVkShaderProgram* geometryProgram,
                           VkDescriptorSet geometryTexturesDescriptorSet, VkSampleCountFlagBits sampleCount,
                           VkFormat depthFormat, uint32_t framesInFlight)
 {
     m_Device = device->GetLogicalDevice();
     m_DescriptorCapabilities = device->GetDescriptorCapabilities();
     m_PhysicalDevice = device->GetPhysicalDevice();
-    m_PrimitivesShader = primitivesShader;
-    m_GeometryShader = geometryShader;
+    m_PrimitivesProgram = primitivesProgram;
+    m_GeometryProgram = geometryProgram;
     m_GeometryTexturesDescriptorSet = geometryTexturesDescriptorSet;
     m_ColorFormat = swapchain->GetImageFormat();
     m_Extent = swapchain->GetSwapchainExtent();
@@ -62,14 +62,14 @@ void FVkDebugDraw::Create(const FVkDevice* device, const FVkSwapchain* swapchain
 
 void FVkDebugDraw::createPipelines()
 {
-    if (m_PrimitivesShader)
+    if (m_PrimitivesProgram)
     {
-        if (!m_PrimitivesShader->isInitialized())
+        if (!m_PrimitivesProgram->IsInitialized())
         {
             assert(false);
         }
 
-        vk::GetPipelineInfo linePipelineInfo{};
+        FGraphicsPipelineState linePipelineInfo{};
         linePipelineInfo.cullMode = VK_CULL_MODE_BACK_BIT;
         linePipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
         linePipelineInfo.depthTestEnable = true;
@@ -80,12 +80,10 @@ void FVkDebugDraw::createPipelines()
         linePipelineInfo.colorFormat = m_ColorFormat;
         linePipelineInfo.depthFormat = m_DepthFormat;
 
-        m_PrimitivesPipelineLayout = std::make_shared<FVkPipelineLayout>();
-        m_PrimitivesPipelineLayout->Init(m_Device, *m_PrimitivesShader, m_DescriptorCapabilities);
-        m_LinePipeline = &m_PipelineCache.Get(*m_PrimitivesShader, linePipelineInfo, m_PrimitivesPipelineLayout);
+        m_LinePipeline = &m_PrimitivesProgram->GetPipeline(linePipelineInfo);
         assert(m_LinePipeline);
 
-        vk::GetPipelineInfo pointPipelineInfo{};
+        FGraphicsPipelineState pointPipelineInfo{};
         pointPipelineInfo.cullMode = VK_CULL_MODE_BACK_BIT;
         pointPipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
         pointPipelineInfo.depthTestEnable = true;
@@ -96,18 +94,18 @@ void FVkDebugDraw::createPipelines()
         pointPipelineInfo.colorFormat = m_ColorFormat;
         pointPipelineInfo.depthFormat = m_DepthFormat;
 
-        m_PointPipeline = &m_PipelineCache.Get(*m_PrimitivesShader, pointPipelineInfo, m_PrimitivesPipelineLayout);
+        m_PointPipeline = &m_PrimitivesProgram->GetPipeline(pointPipelineInfo);
         assert(m_PointPipeline);
     }
 
-    if (m_GeometryShader)
+    if (m_GeometryProgram)
     {
-        if (!m_GeometryShader->isInitialized())
+        if (!m_GeometryProgram->IsInitialized())
         {
             assert(false);
         }
 
-        vk::GetPipelineInfo quadPipelineInfo{};
+        FGraphicsPipelineState quadPipelineInfo{};
         quadPipelineInfo.blendEnable = true;
         quadPipelineInfo.cullMode = VK_CULL_MODE_NONE;
         quadPipelineInfo.depthCompareOp = VK_COMPARE_OP_LESS;
@@ -119,9 +117,7 @@ void FVkDebugDraw::createPipelines()
         quadPipelineInfo.colorFormat = m_ColorFormat;
         quadPipelineInfo.depthFormat = m_DepthFormat;
 
-        m_GeometryPipelineLayout = std::make_shared<FVkPipelineLayout>();
-        m_GeometryPipelineLayout->Init(m_Device, *m_GeometryShader, m_DescriptorCapabilities);
-        m_QuadPipeline = &m_PipelineCache.Get(*m_GeometryShader, quadPipelineInfo, m_GeometryPipelineLayout);
+        m_QuadPipeline = &m_GeometryProgram->GetPipeline(quadPipelineInfo);
         assert(m_QuadPipeline);
     }
 

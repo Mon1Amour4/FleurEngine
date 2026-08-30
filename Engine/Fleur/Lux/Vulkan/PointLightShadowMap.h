@@ -11,9 +11,9 @@
 #include "FVkBuffer.h"
 #include "FVkCommand.h"
 #include "FVkPipeline.h"
-#include "FVkPipelineCache.h"
+#include "FVkPipeline.h"
 #include "FVkPipelineLayout.h"
-#include "FVkShader.h"
+#include "FVkShaderProgram.h"
 #include "FVkTexture.h"
 
 class PointLightShadowMap
@@ -33,7 +33,7 @@ public:
 
     void Create(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t resolution, VkFormat depthFormat,
                 const FVkDescriptorCapabilities& capabilities);
-    void CreatePipeline(vk::FVkShader& shader);
+    void CreatePipeline(FVkShaderProgram& program);
     void Begin(FVkCommandBuffer& commandBuffer, uint32_t lightIndex);
     void End(FVkCommandBuffer& commandBuffer);
     void PrepareForSampling(FVkCommandBuffer& commandBuffer);
@@ -99,6 +99,5 @@ private:
     vk::abstraction::DescriptorAllocator m_DescriptorAllocator;
 
     FVkPipeline* m_Pipeline{nullptr};
-    std::shared_ptr<FVkPipelineLayout> m_PipelineLayout;
-    FVkPipelineCache m_PipelineCache;
+    FVkShaderProgram* m_Program{nullptr};
 };

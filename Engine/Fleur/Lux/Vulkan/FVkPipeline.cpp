@@ -21,24 +21,24 @@ void FVkPipeline::Destroy()
         vkDestroyPipeline(m_Device, m_Pipeline, nullptr);
     m_Pipeline = VK_NULL_HANDLE;
     m_PipelineLayout = VK_NULL_HANDLE;
-    m_LayoutOwner.reset();
     m_Device = VK_NULL_HANDLE;
 }
 
-void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const std::shared_ptr<FVkPipelineLayout>& pipelineLayout)
+void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const FVkPipelineLayout& pipelineLayout)
 {
-    assert(pipelineLayout);
-    assert(desc.cullMode != VK_CULL_MODE_FLAG_BITS_MAX_ENUM);
-    assert(desc.frontFace != VK_FRONT_FACE_MAX_ENUM);
+    const FGraphicsPipelineState& state = desc.state;
+
+    assert(pipelineLayout.Get() != VK_NULL_HANDLE);
+    assert(state.cullMode != VK_CULL_MODE_FLAG_BITS_MAX_ENUM);
+    assert(state.frontFace != VK_FRONT_FACE_MAX_ENUM);
     assert(desc.shaderStages && desc.shaderStages->size() > 0);
 
     m_Device = device;
-    m_LayoutOwner = pipelineLayout;
-    m_PipelineLayout = pipelineLayout->Get();
+    m_PipelineLayout = pipelineLayout.Get();
 
     VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    inputAssembly.topology = desc.topology;
+    inputAssembly.topology = state.topology;
     inputAssembly.primitiveRestartEnable = VK_FALSE;
 
     VkRect2D scissor{.offset = VkOffset2D{0, 0}, .extent = VkExtent2D{1, 1}};
@@ -51,7 +51,7 @@ void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const std::
     VkPipelineMultisampleStateCreateInfo multisampling{};
     multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisampling.sampleShadingEnable = VK_FALSE;
-    multisampling.rasterizationSamples = desc.samplesCount;
+    multisampling.rasterizationSamples = state.samplesCount;
     multisampling.minSampleShading = 1.0f;           // Optional
     multisampling.pSampleMask = nullptr;             // Optional
     multisampling.alphaToCoverageEnable = VK_FALSE;  // Optional
@@ -63,12 +63,12 @@ void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const std::
     rasterizer.rasterizerDiscardEnable = VK_FALSE;
     rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
     rasterizer.lineWidth = 1.0f;
-    rasterizer.cullMode = desc.cullMode;
-    rasterizer.frontFace = desc.frontFace;
-    rasterizer.depthBiasEnable = desc.depthBiasEnable ? VK_TRUE : VK_FALSE;
-    rasterizer.depthBiasConstantFactor = desc.depthBiasConstantFactor;
-    rasterizer.depthBiasClamp = desc.depthBiasClamp;
-    rasterizer.depthBiasSlopeFactor = desc.depthBiasSlopeFactor;
+    rasterizer.cullMode = state.cullMode;
+    rasterizer.frontFace = state.frontFace;
+    rasterizer.depthBiasEnable = state.depthBiasEnable ? VK_TRUE : VK_FALSE;
+    rasterizer.depthBiasConstantFactor = state.depthBiasConstantFactor;
+    rasterizer.depthBiasClamp = state.depthBiasClamp;
+    rasterizer.depthBiasSlopeFactor = state.depthBiasSlopeFactor;
 
     VkPipelineColorBlendAttachmentState colorBlendAttachment{};
     colorBlendAttachment.blendEnable = desc.colorBlendAttachment.blendEnable;
@@ -80,7 +80,7 @@ void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const std::
     colorBlendAttachment.dstAlphaBlendFactor = desc.colorBlendAttachment.dstAlphaBlendFactor;
     colorBlendAttachment.alphaBlendOp = desc.colorBlendAttachment.alphaBlendOp;
 
-    const uint32_t colorAttachmentCount = desc.colorAttachmentCount;
+    const uint32_t colorAttachmentCount = state.colorAttachmentCount;
     std::vector<VkPipelineColorBlendAttachmentState> colorBlendAttachments(colorAttachmentCount, colorBlendAttachment);
 
     VkPipelineColorBlendStateCreateInfo colorBlending{};
@@ -102,9 +102,9 @@ void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const std::
     dynamicState.pDynamicStates = dynamicStates.data();
 
     VkPipelineDepthStencilStateCreateInfo depthStencil{.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-                                                       .depthTestEnable = desc.depthTestEnable,
-                                                       .depthWriteEnable = desc.depthWriteEnable,
-                                                       .depthCompareOp = desc.depthCompareOp,
+                                                       .depthTestEnable = state.depthTestEnable,
+                                                       .depthWriteEnable = state.depthWriteEnable,
+                                                       .depthCompareOp = state.depthCompareOp,
                                                        .depthBoundsTestEnable = VK_FALSE,
                                                        .stencilTestEnable = VK_FALSE,
                                                        .front = {},
@@ -113,14 +113,14 @@ void FVkPipeline::Init(VkDevice device, FGraphicsPipelineDesc& desc, const std::
                                                        .maxDepthBounds = 1.0f};
 
     std::array<VkFormat, 8> fallbackFormats{};
-    for (uint32_t i = 0; i < desc.colorAttachmentCount && i < fallbackFormats.size(); ++i)
-        fallbackFormats[i] = desc.colorFormats[i] == VK_FORMAT_UNDEFINED && i == 0 ? desc.colorFormat : desc.colorFormats[i];
+    for (uint32_t i = 0; i < state.colorAttachmentCount && i < fallbackFormats.size(); ++i)
+        fallbackFormats[i] = state.colorFormats[i] == VK_FORMAT_UNDEFINED && i == 0 ? state.colorFormat : state.colorFormats[i];
 
     VkPipelineRenderingCreateInfo renderingInfo{.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO_KHR,
                                                 .pNext = nullptr,
-                                                .colorAttachmentCount = desc.colorAttachmentCount,
-                                                .pColorAttachmentFormats = desc.colorAttachmentCount > 0 ? fallbackFormats.data() : nullptr,
-                                                .depthAttachmentFormat = desc.depthFormat,
+                                                .colorAttachmentCount = state.colorAttachmentCount,
+                                                .pColorAttachmentFormats = state.colorAttachmentCount > 0 ? fallbackFormats.data() : nullptr,
+                                                .depthAttachmentFormat = state.depthFormat,
                                                 .stencilAttachmentFormat = VK_FORMAT_UNDEFINED};
 
     VkGraphicsPipelineCreateInfo pipelineInfo{};

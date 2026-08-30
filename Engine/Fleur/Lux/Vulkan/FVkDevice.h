@@ -128,6 +128,14 @@ public:
         return m_DescriptorCapabilities;
     }
 
+    // Constant for the lifetime of the device, so it is picked once at creation instead of
+    // walking the format list again at every pipeline and every depth attachment.
+    inline VkFormat GetDepthFormat() const
+    {
+        assert(m_DepthFormat != VK_FORMAT_UNDEFINED);
+        return m_DepthFormat;
+    }
+
 private:
     static bool IsDeviceSuitable(VkPhysicalDevice physicalDevice, SDeviceInfo& deviceInfo);
     static FleurQueueFamilies FindGraphicsQueueFamily(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
@@ -138,6 +146,7 @@ private:
 
     VkDevice m_Device;
     VkPhysicalDevice m_PhysicalDevice;
+    VkFormat m_DepthFormat{VK_FORMAT_UNDEFINED};
     FVkDescriptorCapabilities m_DescriptorCapabilities;
     bool m_SwapchainSupport;
 

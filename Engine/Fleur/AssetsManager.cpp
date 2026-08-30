@@ -92,25 +92,22 @@ void Fleur::AssetsManager::OnUpdate(float dtTime)
         m_ImagesToUpload.framesSinceLastUpload++;
 }
 
-ShaderAsset Fleur::AssetsManager::LoadShader(std::string_view name, std::string_view path)
+bool Fleur::AssetsManager::LoadShader(std::string_view name, std::string_view path)
 {
     if (name.empty() || path.empty())
-        return {};
+        return false;
 
-    if (m_ShaderMapString.find(std::string(name)) != m_ShaderMapString.end())
+    std::string logicalName{name};
+    if (m_ShaderRegistry.find(logicalName) != m_ShaderRegistry.end())
     {
         FL_CORE_ERROR("[AssetsManager] Shader already loaded: {0}", name);
-        return Get<ShaderType>(name);
+        return true;
     }
 
     auto fileSystem = ServiceLocator::instance().GetService<Fleur::FS::FileSystem>();
     auto code = fileSystem->ReadFileBinary(path);
-    const AssetID id = GetNextID();
-    const std::string logicalName{name};
-    m_ShaderMapString.emplace(logicalName, id);
-    m_ShaderMap.emplace(id, ShaderType(code.data(), code.size()));
-    m_ShaderRegistry.emplace(logicalName, ShaderType(code.data(), code.size()));
-    return Get<ShaderType>(logicalName);
+    m_ShaderRegistry.emplace(std::move(logicalName), ShaderType(code.data(), code.size()));
+    return true;
 }
 
 void Fleur::AssetsManager::PollMessages()

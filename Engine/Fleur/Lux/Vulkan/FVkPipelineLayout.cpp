@@ -1,5 +1,7 @@
 #include "FVkPipelineLayout.h"
 
+#include "VkHelper.h"
+
 #include <Fleur/Log.h>
 
 #include <algorithm>
@@ -109,14 +111,13 @@ std::vector<VkPushConstantRange> FVkPipelineLayout::NormalizePushConstants(const
     return normalized;
 }
 
-void FVkPipelineLayout::Init(VkDevice device, const vk::FVkShader& shader, const FVkDescriptorCapabilities& capabilities)
+void FVkPipelineLayout::Init(VkDevice device, const vk::FVkShaderReflection& reflection, const FVkDescriptorCapabilities& capabilities)
 {
     Destroy();
     if (device == VK_NULL_HANDLE)
         throw std::invalid_argument("FVkPipelineLayout: device is null");
 
     m_Device = device;
-    const auto& reflection = shader.GetReflection();
 
     uint32_t maxSet = 0;
     bool hasBindings = false;

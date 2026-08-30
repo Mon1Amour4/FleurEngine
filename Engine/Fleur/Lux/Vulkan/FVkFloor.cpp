@@ -4,17 +4,17 @@ FVkFloor::~FVkFloor()
 {
 }
 
-void FVkFloor::Create(const FVkDevice* device, const FVkSwapchain* swapchain, vk::FVkShader* shader, VkImageView textureView, float height,
+void FVkFloor::Create(const FVkDevice* device, const FVkSwapchain* swapchain, FVkShaderProgram* program, VkImageView textureView, float height,
                       VkSampleCountFlagBits sampleCount, VkFormat depthFormat)
 {
     m_Device = device->GetLogicalDevice();
     m_DescriptorCapabilities = device->GetDescriptorCapabilities();
-    m_Shader = shader;
+    m_Program = program;
     const VkExtent2D extent = swapchain->GetSwapchainExtent();
     m_Viewport = {0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
     m_Scissor = {{0, 0}, extent};
 
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.cullMode = VK_CULL_MODE_NONE;
     pipelineInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     pipelineInfo.depthTestEnable = false;
@@ -24,9 +24,7 @@ void FVkFloor::Create(const FVkDevice* device, const FVkSwapchain* swapchain, vk
     pipelineInfo.colorFormat = swapchain->GetImageFormat();
     pipelineInfo.depthFormat = depthFormat;
 
-    m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, *m_Shader, m_DescriptorCapabilities);
-    m_Pipeline = &m_PipelineCache.Get(*m_Shader, pipelineInfo, m_PipelineLayout);
+    m_Pipeline = &m_Program->GetPipeline(pipelineInfo);
 
     SetFloor(textureView, height);
 }

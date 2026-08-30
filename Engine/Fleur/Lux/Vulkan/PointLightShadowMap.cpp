@@ -22,7 +22,7 @@ PointLightShadowMap::PointLightShadowMap(uint32_t textureCount)
 PointLightShadowMap::~PointLightShadowMap()
 {
     Destroy();
-    m_PipelineLayout.reset();
+    m_Program = nullptr;
 }
 
 void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, uint32_t resolution, VkFormat depthFormat,
@@ -144,7 +144,7 @@ void PointLightShadowMap::PrepareForSampling(FVkCommandBuffer& commandBuffer)
 
 void PointLightShadowMap::createDescriptorSet()
 {
-    const VkDescriptorSetLayout layout = m_PipelineLayout->GetSetLayout(1);
+    const VkDescriptorSetLayout layout = m_Program->GetSetLayout(1);
     assert(layout != VK_NULL_HANDLE);
     std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolRatios{{
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
@@ -171,10 +171,10 @@ void PointLightShadowMap::UpdateMatrices(uint32_t lightIndex, const std::array<F
     m_MatricesBuffer.Unmap();
 }
 
-void PointLightShadowMap::CreatePipeline(vk::FVkShader& shader)
+void PointLightShadowMap::CreatePipeline(FVkShaderProgram& program)
 {
     assert(m_Device != VK_NULL_HANDLE);
-    vk::GetPipelineInfo pipelineInfo{};
+    FGraphicsPipelineState pipelineInfo{};
     pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     pipelineInfo.depthTestEnable = true;
     pipelineInfo.depthWriteEnable = true;
@@ -184,10 +184,9 @@ void PointLightShadowMap::CreatePipeline(vk::FVkShader& shader)
     pipelineInfo.colorFormat = VK_FORMAT_UNDEFINED;
     pipelineInfo.depthFormat = m_DepthFormat;
 
-    m_PipelineLayout = std::make_shared<FVkPipelineLayout>();
-    m_PipelineLayout->Init(m_Device, shader, m_DescriptorCapabilities);
+    m_Program = &program;
     createDescriptorSet();
-    m_Pipeline = &m_PipelineCache.Get(shader, pipelineInfo, m_PipelineLayout);
+    m_Pipeline = &m_Program->GetPipeline(pipelineInfo);
 }
 
 void PointLightShadowMap::Destroy()

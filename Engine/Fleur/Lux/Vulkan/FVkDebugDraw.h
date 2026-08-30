@@ -10,9 +10,7 @@
 #include "FVkCommand.h"
 #include "FVkDevice.h"
 #include "FVkPipeline.h"
-#include "FVkPipelineCache.h"
-#include "FVkPipelineLayout.h"
-#include "FVkShader.h"
+#include "FVkShaderProgram.h"
 #include "FVkSwapchain.h"
 #include "Graphics.hpp"
 
@@ -47,8 +45,8 @@ public:
     // clang-format off
     void Create(const FVkDevice* device,
                 const FVkSwapchain* swapchain,
-                vk::FVkShader* primitivesShader,
-                vk::FVkShader* geometryShader,
+                FVkShaderProgram* primitivesProgram,
+                FVkShaderProgram* geometryProgram,
                 VkDescriptorSet geometryTexturesDescriptorSet,
                 VkSampleCountFlagBits sampleCount,
                 VkFormat depthFormat,
@@ -75,22 +73,19 @@ public:
 
 private:
     bool m_Initialized{false};
-    // Builds the line/point pipelines from m_PrimitivesShader and the triangle pipeline
-    // from m_GeometryShader.
+    // Builds the line/point pipelines from m_PrimitivesProgram and the triangle pipeline
+    // from m_GeometryProgram.
     void createPipelines();
 
     VkDevice m_Device{nullptr};
     FVkDescriptorCapabilities m_DescriptorCapabilities{};
     VkPhysicalDevice m_PhysicalDevice{nullptr};
 
-    vk::FVkShader* m_PrimitivesShader{nullptr};
-    vk::FVkShader* m_GeometryShader{nullptr};
-    FVkPipeline* m_LinePipeline{nullptr};   // borrowed from m_PipelineCache
-    FVkPipeline* m_PointPipeline{nullptr};  // borrowed from m_PipelineCache
-    FVkPipeline* m_QuadPipeline{nullptr};   // borrowed from m_PipelineCache
-    std::shared_ptr<FVkPipelineLayout> m_PrimitivesPipelineLayout;
-    std::shared_ptr<FVkPipelineLayout> m_GeometryPipelineLayout;
-    FVkPipelineCache m_PipelineCache;
+    FVkShaderProgram* m_PrimitivesProgram{nullptr};
+    FVkShaderProgram* m_GeometryProgram{nullptr};
+    FVkPipeline* m_LinePipeline{nullptr};   // borrowed from m_PrimitivesProgram
+    FVkPipeline* m_PointPipeline{nullptr};  // borrowed from m_PrimitivesProgram
+    FVkPipeline* m_QuadPipeline{nullptr};   // borrowed from m_GeometryProgram
     VkDescriptorSet m_GeometryTexturesDescriptorSet{VK_NULL_HANDLE};
 
     // Per-frame GPU buffers (x framesInFlight) so we never stomp data the GPU is

@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "FVkDevice.h"
-#include "FVkShader.h"
+#include "FVkShaderReflection.h"
 
 class FVkPipelineLayout
 {
@@ -19,7 +19,7 @@ public:
     // Builds the set layouts from the shader's reflection. `capabilities` decides which
     // bindings may carry UPDATE_AFTER_BIND — that depends on features the device was
     // created with, which reflection cannot know.
-    void Init(VkDevice device, const vk::FVkShader& shader, const FVkDescriptorCapabilities& capabilities);
+    void Init(VkDevice device, const vk::FVkShaderReflection& reflection, const FVkDescriptorCapabilities& capabilities);
     void Destroy();
 
     VkPipelineLayout Get() const

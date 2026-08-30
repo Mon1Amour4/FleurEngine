@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstdint>
 
 #include "FVkMemoryTracker.h"
@@ -46,6 +47,20 @@ public:
     const FVkTexture& GetAlbedoTexture() const
     {
         return albedo;
+    }
+
+    // The pipeline that renders into the G-buffer must declare exactly these formats and this
+    // sample count, so it reads them here instead of repeating the literals.
+    static constexpr uint32_t kColorAttachmentCount = 3;
+
+    std::array<VkFormat, kColorAttachmentCount> GetColorFormats() const
+    {
+        return {position.GetDesc().format, normal.GetDesc().format, albedo.GetDesc().format};
+    }
+
+    VkSampleCountFlagBits GetSamplesCount() const
+    {
+        return position.GetDesc().samples;
     }
     // The three colour targets are always written and sampled as a set, so they move
     // through layouts together. Each one tracks its own state; this just drives all three.
