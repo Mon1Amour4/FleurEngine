@@ -38,6 +38,7 @@ SET(PROJECT_HEADERS
     PointLightShadowMap.h
     VkHelper.h
     FVkFrame.h
+    FVkInstance.h
     FVkShaderReflection.h
     FVkShadowCascades.h
     FVkPipelineLayout.h
@@ -55,6 +56,7 @@ SET(PROJECT_SOURCES
     FVkCommand.cpp
     FVkPipeline.cpp
     FVkFrame.cpp
+    FVkInstance.cpp
     FVkShaderProgram.cpp
     FVkShadowCascades.cpp
     FVkMultisampler.cpp

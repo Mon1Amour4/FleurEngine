@@ -30,6 +30,7 @@
 #include "FVkDynamicRendering.h"
 #include "FVkGBuffer.h"
 #include "FVkDevice.h"
+#include "FVkInstance.h"
 #include "FVkFloor.h"
 #include "FVkFrame.h"
 #include "FVkMultisampler.h"
@@ -73,7 +74,6 @@
     } while (false)
 #endif
 
-constexpr uint32_t kVulkanApiVersion = VK_API_VERSION_1_4;
 // Image2D.h has its own CUBEMAP_LAYERS_COUNT macro; this one is deliberately named
 // differently so the two never collide in a translation unit that sees both.
 constexpr uint32_t kCubemapLayersCount = FL_CUBEMAP_FACES;
@@ -100,24 +100,11 @@ struct backend::impl
     bool beginFrame(const Fleur::Graphics::RenderFrameData& frameData);
     void endFrame();
 
-    // MeshInstance
-    struct
-    {
-        int Major;
-        int Minor;
-        int Patch;
-    } m_InstanceVersion;
-    VkInstance m_VulkanInstance;
-    bool m_ValidationsEnabled{false};
-    VkInstance createInstance(bool enableValidation, const std::vector<const char*>& instanceExtensions, const std::vector<const char*>& validationLayers);
-
-    VkDebugUtilsMessengerEXT debugMessenger;
-    void setupDebugMessenger();
+    // Instance, debug messenger and surface. Created first, destroyed last.
+    FVkInstance m_Instance;
 
     std::unique_ptr<FVkDevice> m_Device;
     std::unique_ptr<FVkSwapchain> m_Swapchain;
-    VkSurfaceKHR m_Surface;
-    VkSurfaceKHR createSurface(VkInstance instance, void* nativeHandle);
     std::vector<const char*> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME};
 
     // ---------- opaque pipelines ----------

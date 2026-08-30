@@ -218,25 +218,22 @@ vk::backend::impl::impl(bool enableValidation,
 #if defined(FLEUR_PLATFORM_WIN)
     instanceExtensions.push_back("VK_KHR_win32_surface");
 #endif
-    m_VulkanInstance = createInstance(enableValidation, instanceExtensions, validationLayers);
-    setupDebugMessenger();
-    vk::LoadDebugUtilsInstanceFunctions(m_VulkanInstance);
+    m_Instance.Create(enableValidation, instanceExtensions, validationLayers, pNativeHandle);
 
     m_Swapchain = std::make_unique<FVkSwapchain>();
-    m_Surface = createSurface(m_VulkanInstance, pNativeHandle);
 
     SDeviceInfo deviceInfo{};
     deviceInfo.presentationSupport = true;
     deviceInfo.neededQueueFamilyFlags = VK_QUEUE_GRAPHICS_BIT;
-    deviceInfo.surface = m_Surface;
+    deviceInfo.surface = m_Instance.GetSurface();
     deviceInfo.requiredDeviceExtensions = deviceExtensions;
 
-    m_Device = FVkDevice::CreateSuitableDevice(m_VulkanInstance, deviceInfo);
+    m_Device = FVkDevice::CreateSuitableDevice(m_Instance.Get(), deviceInfo);
     m_Device->CreateLogicalDevice(deviceExtensions);
 
     vk::LoadDebugUtilsDeviceFunctions(m_Device->GetLogicalDevice());
 
-    m_Swapchain->CreateSwapchain(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Surface,
+    m_Swapchain->CreateSwapchain(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Instance.GetSurface(),
                                  {framebufferSize.x, framebufferSize.y, framebufferSize.width, framebufferSize.height}, m_Device->GetPresentQueueFamilyIndex());
     m_SwapchainImageLayouts.assign(m_Swapchain->GetSwapchainImageCount(), VK_IMAGE_LAYOUT_UNDEFINED);
 
@@ -370,143 +367,13 @@ vk::backend::impl::~impl()
     m_DebugDraw.reset();
     m_OverlayPass.reset();
 
-    // 11. Surface
-    vkDestroySurfaceKHR(m_VulkanInstance, m_Surface, nullptr);
-
-    // 12. LogicalDevice
+    // 11. LogicalDevice
     m_Device.reset();
 
-    // 13. Debug Utills & Validation Layers
-    if (m_ValidationsEnabled)
-        vk::DestroyDebugUtilsMessenger(m_VulkanInstance, debugMessenger, nullptr);
-
-    // 14. MeshInstance
-    vkDestroyInstance(m_VulkanInstance, nullptr);
+    // 12. Surface, debug messenger and instance, in that order
+    m_Instance.Destroy();
 }
 
-
-VkInstance vk::backend::impl::createInstance(bool enableValidation, const std::vector<const char*>& instanceExtensions,
-                                             const std::vector<const char*>& validationLayers)
-{
-    m_ValidationsEnabled = enableValidation;
-
-    uint32_t instanceVersion = 0;
-    VK_CHECK(vkEnumerateInstanceVersion(&instanceVersion));
-    m_InstanceVersion.Major = VK_API_VERSION_MAJOR(instanceVersion);
-    m_InstanceVersion.Minor = VK_API_VERSION_MINOR(instanceVersion);
-    m_InstanceVersion.Patch = VK_API_VERSION_PATCH(instanceVersion);
-    DBG_PRINT(
-        "", "\n[Vulkan] Vulkan Version: Major: " << m_InstanceVersion.Major << ", Minor:" << m_InstanceVersion.Minor << ", Patch: " << m_InstanceVersion.Patch);
-
-    VkApplicationInfo appInfo{};
-    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    appInfo.pApplicationName = "Fleur Engine";
-    appInfo.applicationVersion = kVulkanApiVersion;
-    appInfo.pEngineName = "Fleur Engine";
-    appInfo.engineVersion = VK_MAKE_API_VERSION(0, 0, 1, 0);
-    appInfo.apiVersion = VK_MAKE_API_VERSION(0, m_InstanceVersion.Major, m_InstanceVersion.Minor, 0);
-
-    VkInstanceCreateInfo createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-    createInfo.pApplicationInfo = &appInfo;
-
-    VkDebugUtilsMessengerCreateInfoEXT debugCreateInfo{};
-
-    if (m_ValidationsEnabled)
-    {
-        // query instance extension properties
-        uint32_t availableLayerCount;
-        vkEnumerateInstanceLayerProperties(&availableLayerCount, nullptr);
-
-        std::vector<VkLayerProperties> availableLayers(availableLayerCount);
-        vkEnumerateInstanceLayerProperties(&availableLayerCount, availableLayers.data());
-        DBG_PRINTM("Vulkan available validation layers:");
-        for (size_t i = 0; i < availableLayerCount; i++)
-        {
-            DBG_PRINT("", '\t' << availableLayers[i].layerName << "  spec_v: " << availableLayers[i].specVersion
-                               << "impl_v: " << availableLayers[i].implementationVersion << ' ' << availableLayers[i].description);
-        }
-        {
-            std::list<std::string> layers(validationLayers.begin(), validationLayers.end());
-            for (const auto& layer : availableLayers)
-            {
-                auto it = std::find(layers.begin(), layers.end(), layer.layerName);
-                if (it != layers.end())
-                {
-                    layers.erase(it);
-                }
-            }
-            assert(layers.empty());
-        }
-
-        createInfo.enabledLayerCount = validationLayers.size();
-        createInfo.ppEnabledLayerNames = validationLayers.data();
-
-        vk::PopulateDebugMessengerCreateInfo(debugCreateInfo);
-        createInfo.pNext = (VkDebugUtilsMessengerCreateInfoEXT*)&debugCreateInfo;
-    }
-    else
-    {
-        createInfo.enabledLayerCount = 0;
-    }
-
-    // Enable extensions
-    uint32_t extensionCount = 0;
-    vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
-
-    std::vector<VkExtensionProperties> props(extensionCount);
-    vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, props.data());
-
-    DBG_PRINTM("Vulkan available extensions:");
-    for (size_t i = 0; i < extensionCount; i++)
-    {
-        DBG_PRINT("", '\t' << props[i].extensionName << " v:" << props[i].specVersion);
-    }
-    {
-        std::list<std::string> extensions(instanceExtensions.begin(), instanceExtensions.end());
-        for (const auto& ext : props)
-        {
-            auto it = std::find(extensions.begin(), extensions.end(), ext.extensionName);
-            if (it != extensions.end())
-            {
-                extensions.erase(it);
-            }
-        }
-        assert(extensions.empty());
-    }
-    createInfo.enabledExtensionCount = instanceExtensions.size();
-    createInfo.ppEnabledExtensionNames = instanceExtensions.data();
-
-    VK_CHECK(vkCreateInstance(&createInfo, nullptr, &m_VulkanInstance));
-
-    return m_VulkanInstance;
-}
-
-void vk::backend::impl::setupDebugMessenger()
-{
-    VkDebugUtilsMessengerCreateInfoEXT createInfo;
-    vk::PopulateDebugMessengerCreateInfo(createInfo);
-
-    if (vk::CreateDebugUtilsMessenger(m_VulkanInstance, &createInfo, nullptr, &debugMessenger) != VK_SUCCESS)
-    {
-        DBG_PRINTM("Failed to set up debug messenger");
-    }
-}
-
-
-VkSurfaceKHR vk::backend::impl::createSurface(VkInstance instance, void* pNativeHandle)
-{
-#if defined(FLEUR_PLATFORM_WIN)
-    VkWin32SurfaceCreateInfoKHR createInfo{};
-    createInfo.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-    createInfo.hwnd = reinterpret_cast<HWND>(pNativeHandle);
-    createInfo.hinstance = GetModuleHandle(nullptr);
-
-    VK_CHECK(vkCreateWin32SurfaceKHR(instance, &createInfo, nullptr, &m_Surface));
-#endif
-
-    return m_Surface;
-}
 
 Fleur::Graphics::SFLShaderBytecode vk::backend::impl::shaderInfo(std::string_view name) const
 {
@@ -1509,7 +1376,7 @@ bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frame
         vkDeviceWaitIdle(m_Device->GetLogicalDevice());
         vkQueueWaitIdle(m_Device->GetPresentQueue());
         destroyRenderFinishedSemaphores();
-        m_Swapchain->Recreate(m_Surface, m_Device->GetPresentQueueFamilyIndex(), m_MultisampledRenderTarget->GetTexture()->GetImageView(),
+        m_Swapchain->Recreate(m_Instance.GetSurface(), m_Device->GetPresentQueueFamilyIndex(), m_MultisampledRenderTarget->GetTexture()->GetImageView(),
                               m_DepthRenderTarget.GetImageView());
         m_SwapchainImageLayouts.assign(m_Swapchain->GetSwapchainImageCount(), VK_IMAGE_LAYOUT_UNDEFINED);
         createRenderFinishedSemaphores();
