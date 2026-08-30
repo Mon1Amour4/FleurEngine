@@ -87,20 +87,21 @@ void Renderer::InitializePipelines()
     auto assetsManager = Fleur::ServiceLocator::instance().GetService<Fleur::AssetsManager>();
     auto fallbackAsset = assetsManager->Get<Fleur::Graphics::Image2D>("wall_placeholder2.png");
 
-    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Opaque, {"opaqueVertex", "opaqueFragment"});
-    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Deferred, {"opaqueVertex", "deferredFragment"});
-    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::DeferredLighting, {"deferredLightingVertex", "deferredLightingFragment"});
-    m_Backend->ConfigureDebugDraw({.primitives = {"debugVertex", "debugFragment"},
-                                   .geometry = {"debugGeometryVertex", "debugGeometryFragment"}});
-    m_Backend->ConfigureOverlay({"overlayVertex", "overlayFragment"});
+    // Shader names are the .spv file stem, so they carry the stage: <pass>.<stage>.
+    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Opaque, {"opaque.vert", "opaque.frag"});
+    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Deferred, {"opaque.vert", "deferred.frag"});
+    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::DeferredLighting, {"deferredLighting.vert", "deferredLighting.frag"});
+    m_Backend->ConfigureDebugDraw({.primitives = {"debug.vert", "debug.frag"},
+                                   .geometry = {"debugGeometry.vert", "debugGeometry.frag"}});
+    m_Backend->ConfigureOverlay({"overlay.vert", "overlay.frag"});
 
     m_Backend->CreateShadowPass(Fleur::Graphics::EFLShadowPassKind::Directional,
-                                {.vertex = "shadowVertex", .fragment = "shadowFragment", .geometry = "shadowGeometry"});
+                                {.vertex = "shadow.vert", .fragment = "shadow.frag", .geometry = "shadow.geom"});
 
     m_Backend->CreateShadowPass(Fleur::Graphics::EFLShadowPassKind::PointLight,
-                                 {.vertex = "pointLightShadowVertex", .fragment = "pointLightShadowFragment", .geometry = "pointLightShadowGeometry"});
+                                 {.vertex = "pointLightShadow.vert", .fragment = "pointLightShadow.frag", .geometry = "pointLightShadow.geom"});
 
-    m_Backend->CreateSkybox(fallbackAsset.handle.id, {"skyboxVertex", "skyboxFragment"});
+    m_Backend->CreateSkybox(fallbackAsset.handle.id, {"skybox.vert", "skybox.frag"});
 }
 
 void Renderer::OnShutdown()
@@ -163,7 +164,7 @@ void Renderer::CreateFloor(Fleur::Graphics::AssetID texture, float height)
     if (!m_Backend)
         return;
 
-    m_Backend->CreateFloor(texture, {"floorVertex", "floorFragment"}, height);
+    m_Backend->CreateFloor(texture, {"floor.vert", "floor.frag"}, height);
 }
 
 void Renderer::SetFloor(Fleur::Graphics::AssetID texture, float height)

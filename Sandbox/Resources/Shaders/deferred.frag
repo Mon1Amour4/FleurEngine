@@ -6,8 +6,6 @@
 layout(location = 0) in vec2 texCoord;
 layout(location = 1) in vec3 worldSpaceNormal;
 layout(location = 2) in vec3 worldSpacePosition;
-layout(location = 3) in vec3 toEye;
-layout(location = 4) in vec4 worldSpaceTangent;
 
 // OUT
 layout (location = 0) out vec4 gPosition;

@@ -25,8 +25,7 @@ if errorlevel 1 (
 set "IN_SHADER_DIR=1"
 
 for %%F in (*.vert) do (
-    set "OUTPUT=%%~nF.spv"
-    if /I "%%~nF"=="pointLightShadow" set "OUTPUT=pointLightShadowVertex.spv"
+    set "OUTPUT=%%~nF.vert.spv"
     echo [COMPILE][VERT] %%~nxF
     "%GLSLANG%" -V -gVS -Od -I"%SHARED_INC%" -S vert -o "!OUTPUT!" "%%~fF"
     if errorlevel 1 (
@@ -36,8 +35,7 @@ for %%F in (*.vert) do (
 )
 
 for %%F in (*.frag) do (
-    set "OUTPUT=%%~nF.spv"
-    if /I "%%~nF"=="pointLightShadow" set "OUTPUT=pointLightShadowFragment.spv"
+    set "OUTPUT=%%~nF.frag.spv"
     echo [COMPILE][FRAG] %%~nxF
     "%GLSLANG%" -V -gVS -Od -I"%SHARED_INC%" -S frag -o "!OUTPUT!" "%%~fF"
     if errorlevel 1 (
@@ -47,8 +45,7 @@ for %%F in (*.frag) do (
 )
 
 for %%F in (*.geom) do (
-    set "OUTPUT=%%~nF.spv"
-    if /I "%%~nF"=="pointLightShadow" set "OUTPUT=pointLightShadowGeometry.spv"
+    set "OUTPUT=%%~nF.geom.spv"
     echo [COMPILE][GEOM] %%~nxF
     "%GLSLANG%" -V -gVS -Od -I"%SHARED_INC%" -S geom -o "!OUTPUT!" "%%~fF"
     if errorlevel 1 (
