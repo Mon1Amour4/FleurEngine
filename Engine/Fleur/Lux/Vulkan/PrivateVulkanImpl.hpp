@@ -301,6 +301,8 @@ struct backend::impl
     std::unique_ptr<FVkGBuffer> m_GBuffer;
     void ExecuteGBufferPass();
     void ExecuteLightingPass();
+    // Forward pass for blended geometry, drawn on top of the lit image.
+    void ExecuteTransparentPass();
 };
 
 

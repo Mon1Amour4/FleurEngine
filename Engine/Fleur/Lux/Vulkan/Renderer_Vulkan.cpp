@@ -1460,7 +1460,16 @@ void vk::backend::impl::endFrame()
     ExecuteShadowPass();
     ExecuteGBufferPass();
     ExecuteLightingPass();
-    GetCurrentFrame().m_CommandBuffers.End();
+    ExecuteTransparentPass();
+
+    auto& cmd = GetCurrentFrame().m_CommandBuffers;
+    transitionImageLayout(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+    m_SwapchainImageLayouts[m_ImageIndex] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+    ClearFrameDrawItems();
+
+    cmd.End();
     SubmitFrame();
 }
 
@@ -1752,11 +1761,86 @@ void vk::backend::impl::ExecuteLightingPass()
     cmd.Draw(3);
     cmd.EndRendering();
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    m_SwapchainImageLayouts[m_ImageIndex] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
+    // The swapchain image stays in COLOR_ATTACHMENT_OPTIMAL: the transparent pass draws on
+    // top of it, and endFrame moves it to PRESENT_SRC once nothing else will write.
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
+}
 
-    ClearFrameDrawItems();
+// Blended geometry cannot go through the G-buffer: it keeps one surface per pixel, so
+// anything you can see through has to be shaded forward. This runs after the lighting pass
+// and draws into the lit image, testing against the depth the G-buffer pass already wrote.
+void vk::backend::impl::ExecuteTransparentPass()
+{
+    if (m_TransparentDrawItems.empty())
+        return;
+
+    assert(m_TransparentPipeline != nullptr);
+    assert(m_OpaqueProgram != nullptr);
+
+    auto& frame = GetCurrentFrame();
+    auto& cmd = frame.m_CommandBuffers;
+
+    cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Transparent Pass");
+
+    FRenderingColorAttachmentDesc colorDesc{};
+    colorDesc.imageView = m_Swapchain->GetSwapchainImageView(m_ImageIndex);
+    colorDesc.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colorDesc.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    colorDesc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+
+    // Depth is read, never written: the pipeline has depthWriteEnable off, so transparent
+    // surfaces are hidden by opaque geometry without hiding each other.
+    FRenderingDepthAttachmentDesc depthDesc{};
+    depthDesc.imageView = m_DepthRenderTarget.GetImageView();
+    depthDesc.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    depthDesc.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depthDesc.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+
+    const VkRect2D renderArea{.offset = {0, 0}, .extent = m_Swapchain->GetSwapchainExtent()};
+    FBeginRenderingDesc renderingDesc{};
+    renderingDesc.renderArea = renderArea;
+    renderingDesc.colorAttachment = &colorDesc;
+    renderingDesc.depthAttachment = &depthDesc;
+    renderingDesc.layerCount = 1;
+    renderingDesc.viewMask = 0;
+
+    BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
+
+    cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
+    cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
+    cmd.BindPipeline(m_TransparentPipeline->GetPipeline());
+
+    const VkViewport viewport{.x = 0.0f,
+                              .y = 0.0f,
+                              .width = static_cast<float>(renderArea.extent.width),
+                              .height = static_cast<float>(renderArea.extent.height),
+                              .minDepth = 0.0f,
+                              .maxDepth = 1.0f};
+    cmd.SetViewport(viewport);
+    cmd.SetScissors(renderArea);
+
+    const auto& shadowMap = frame.m_DirectionalLightShadowMap;
+    updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
+
+    std::array<VkDescriptorSet, 7> descriptorSets{
+        frame.scene.m_SceneDataDescriptor,    m_TextureDescriptorSet,         frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
+        frame.scene.m_ShadowMapDescriptorSet, m_ShadowMapOffsetDescriptorSet, m_PointLightShadowMapsDescriptorSet};
+    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), descriptorSets.size());
+
+    for (const auto& drawItem : m_TransparentDrawItems)
+    {
+        const auto& primitive = m_Primitives[drawItem.primitiveIdx];
+        SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
+        pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
+        pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
+        pushConstants.pointLightCount = m_PointLights.size();
+        pushConstants.directionalShadowSampling = static_cast<float>(m_DirectionalLightSampling);
+        pushConstants.pointLightShadowSampling = static_cast<float>(m_PointLightSampling);
+        pushConstants.normalMappingEnabled = m_NormalMappingEnabled ? 1.0f : 0.0f;
+        cmd.PushConstant(m_OpaqueProgram->GetVkPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
+        cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
+    }
+
+    cmd.EndRendering();
+    cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }
