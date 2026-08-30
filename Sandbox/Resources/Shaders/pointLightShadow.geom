@@ -1,11 +1,13 @@
 #version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
 
 layout(triangles) in;
 layout(triangle_strip, max_vertices = 18) out;
 
 layout(set = 1, binding = 0) uniform ShadowMatrices
 {
-    mat4 viewProjection[6];
+    mat4 viewProjection[FL_CUBEMAP_FACES];
 } lightMatrices;
 
 void main()

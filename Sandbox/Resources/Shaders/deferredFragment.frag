@@ -1,6 +1,7 @@
 #version 450
-#extension GL_KHR_vulkan_glsl : enable
-
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
+#include "shared/types.h"
 // IN
 layout(location = 0) in vec2 TexCoords;
 layout(location = 1) in vec3 wNormal;
@@ -23,12 +24,8 @@ layout(push_constant) uniform DrawPushConstants
 
 layout(set = 0, binding = 0) uniform SceneData
 {
-    mat4 view;
-    mat4 proj;
-    vec4 cameraPos;
-    vec4 directionalLightColor;
-    vec4 directionalLightDirectionAndIntensity;
-} scene;
+    SFLSceneDataUBO scene;
+};
 
 // RESOURCES
 layout(set = 1, binding = 0) uniform sampler2D diffuse;

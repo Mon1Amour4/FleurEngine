@@ -2,15 +2,8 @@
 
 #extension GL_EXT_nonuniform_qualifier : enable
 #extension GL_GOOGLE_include_directive : enable
-
-struct PointLight
-{
-  vec3 pos;
-  float radius;
-
-  vec3 color;
-  float intensity;
-};
+#include "shared/constants.h"
+#include "shared/types.h"
 
 layout(push_constant) uniform DrawPushConstants
 {
@@ -41,35 +34,31 @@ layout(location = 3) in vec3 cameraForward;
 layout(location = 4) in vec4 worldSpaceTangent;
 layout(set = 0, binding = 0) uniform SceneData
 {
-    mat4 view;
-    mat4 proj;
-    vec4 cameraPos;
-    vec4 directionalLightColor;
-    vec4 directionalLightDirectionAndIntensity;
-} scene;
+    SFLSceneDataUBO scene;
+};
 
 layout(location = 0) out vec4 outColor;
 
-layout(set = 1, binding = 0) uniform sampler2D texSampler[4096];
+layout(set = 1, binding = 0) uniform sampler2D texSampler[FL_MAX_TEXTURES];
 layout(set = 4, binding = 0) uniform sampler2DArray shadowMapSampler;
 layout(std140, set = 4, binding = 1) uniform DirectionalShadowMatrices
 {
-    mat4 lightSpaceMatrices[16];
+    mat4 lightSpaceMatrices[FL_MAX_CASCADE_COUNT];
     uint cascadeCount;
-    vec4 cascadeSplits[4];
+    vec4 cascadeSplits[FL_CASCADE_SPLIT_VEC4S];
 } shadow;
 layout(set = 5, binding = 0) uniform sampler3D shadowMapOffsetTexture;
 layout(std430, set = 3, binding = 0) readonly buffer PointLightBuff
 {
-    PointLight lights[100];
+    SFLPointLight lights[FL_MAX_POINT_LIGHTS];
 } pointLights;
 
-layout(set = 6, binding = 0) uniform samplerCube pointLightShadowMaps[100];
+layout(set = 6, binding = 0) uniform samplerCube pointLightShadowMaps[FL_MAX_POINT_LIGHTS];
 
-const uint LIGHT_SAMPLING_DEFAULT = 0u;
-const uint LIGHT_SAMPLING_PCF_3X3 = 1u;
-const uint LIGHT_SAMPLING_PCF_5X5 = 2u;
-const uint LIGHT_SAMPLING_NOISE_TEXTURE = 3u;
+const uint LIGHT_SAMPLING_DEFAULT = uint(FL_LIGHT_SAMPLING_DEFAULT);
+const uint LIGHT_SAMPLING_PCF_3X3 = uint(FL_LIGHT_SAMPLING_PCF_3X3);
+const uint LIGHT_SAMPLING_PCF_5X5 = uint(FL_LIGHT_SAMPLING_PCF_5X5);
+const uint LIGHT_SAMPLING_NOISE_TEXTURE = uint(FL_LIGHT_SAMPLING_NOISE_TEXTURE);
 const float pointLightShadowNear = 0.1;
 const float pointLightShadowBias = 0.05;
 

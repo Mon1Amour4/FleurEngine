@@ -4,13 +4,23 @@
 #include <cstddef>
 #include <vector>
 
-#define NODE_TRANSFORMS_MAX_CUP 1023
+#include "shared/constants.h"
 
 #include "glm/glm.hpp"
 
 namespace Fleur::Graphics
 {
 using AssetID = uint32_t;
+
+// The shared struct bodies are written in GLSL vocabulary, so teach this namespace what
+// those names mean before pulling them in. Fleur::Math already carries the lower-case
+// spellings. Including inside the namespace is what keeps vec4 and mat4 out of the global
+// one — Graphics.hpp reaches almost every translation unit.
+using Fleur::Math::mat4;
+using Fleur::Math::vec3;
+using Fleur::Math::vec4;
+
+#include "shared/types.h"
 
 class BoundingBox
 {
@@ -56,10 +66,10 @@ enum class FLAlphaMode
 
 enum class LightSampling : uint32_t
 {
-    Default = 0,
-    PCF_3x3,
-    PCF_5x5,
-    NoiseTexture,
+    Default = FL_LIGHT_SAMPLING_DEFAULT,
+    PCF_3x3 = FL_LIGHT_SAMPLING_PCF_3X3,
+    PCF_5x5 = FL_LIGHT_SAMPLING_PCF_5X5,
+    NoiseTexture = FL_LIGHT_SAMPLING_NOISE_TEXTURE,
 };
 
 // Engine-side material (source of truth, from glTF). Textures referenced by
@@ -120,15 +130,6 @@ struct DirectionalLightRenderData
     Fleur::Vec4 pos{Fleur::Vec4(0, 0, 0, 0)};
 };
 
-struct SFLPointLight
-{
-    Fleur::Vec3 pos;
-    float radius;
-
-    Fleur::Vec3 color;
-    float intensity;
-};
-
 struct RenderFrameData
 {
     SFLCameraData camera;
@@ -140,16 +141,7 @@ struct RenderFrameData
 struct SFLSSBODescriptorBuffer
 {
     Fleur::Mat4 modelTransform;
-    Fleur::Mat4 nodeTransforms[NODE_TRANSFORMS_MAX_CUP];
-};
-
-struct SFLSceneDataUBO
-{
-    Fleur::Mat4 view;
-    Fleur::Mat4 proj;
-    Fleur::Vec4 cameraPos;
-    Fleur::Vec4 directionalLightColor;
-    Fleur::Vec4 directionalLightDirectionIntensity;
+    Fleur::Mat4 nodeTransforms[FL_MAX_NODE_TRANSFORMS];
 };
 
 enum ERenderStage : uint8_t

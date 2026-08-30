@@ -1,15 +1,15 @@
 #version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
 
-#define MAX_CASCADE_COUNT 16
-
-layout(triangles, invocations = MAX_CASCADE_COUNT) in;
+layout(triangles, invocations = FL_MAX_CASCADE_COUNT) in;
 layout(triangle_strip, max_vertices = 3) out;
 
 layout(std140, set = 1, binding = 0) uniform DirectionalShadowMatrices
 {
-    mat4 lightSpaceMatrices[MAX_CASCADE_COUNT];
+    mat4 lightSpaceMatrices[FL_MAX_CASCADE_COUNT];
     uint cascadeCount;
-    vec4 cascadeSplits[4];
+    vec4 cascadeSplits[FL_CASCADE_SPLIT_VEC4S];
 } shadow;
 
 layout(location = 0) in vec4 inWorldPosition[];

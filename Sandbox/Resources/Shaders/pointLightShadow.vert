@@ -1,6 +1,6 @@
 #version 450
-
-#define TRANSFORMS_MAX_CUP 1023
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
 
 layout(push_constant) uniform PushConsts
 {
@@ -10,7 +10,7 @@ layout(push_constant) uniform PushConsts
 
 layout(std430, set = 0, binding = 0) readonly buffer SsboBuf
 {
-    mat4 transforms[TRANSFORMS_MAX_CUP];
+    mat4 transforms[FL_MAX_NODE_TRANSFORMS];
 } ssbo;
 
 layout(location = 0) in vec3 inPosition;

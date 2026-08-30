@@ -3,6 +3,8 @@ setlocal EnableExtensions EnableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 set "GLSLANG=C:\VulkanSDK\1.4.335.0\Bin\glslangValidator.exe"
 set "SPIRV_VAL=C:\VulkanSDK\1.4.335.0\Bin\spirv-val.exe"
+rem Lets shaders write #include "shared/constants.h" with the same path the C++ side uses.
+set "SHARED_INC=%SCRIPT_DIR%..\..\..\Engine\Fleur\Lux"
 set "RESULT=1"
 set "FAIL_REASON=unknown error"
 set "IN_SHADER_DIR=0"
@@ -26,7 +28,7 @@ for %%F in (*.vert) do (
     set "OUTPUT=%%~nF.spv"
     if /I "%%~nF"=="pointLightShadow" set "OUTPUT=pointLightShadowVertex.spv"
     echo [COMPILE][VERT] %%~nxF
-    "%GLSLANG%" -V -gVS -Od -S vert -o "!OUTPUT!" "%%~fF"
+    "%GLSLANG%" -V -gVS -Od -I"%SHARED_INC%" -S vert -o "!OUTPUT!" "%%~fF"
     if errorlevel 1 (
         set "FAIL_REASON=failed to compile %%~nxF"
         goto :report
@@ -37,7 +39,7 @@ for %%F in (*.frag) do (
     set "OUTPUT=%%~nF.spv"
     if /I "%%~nF"=="pointLightShadow" set "OUTPUT=pointLightShadowFragment.spv"
     echo [COMPILE][FRAG] %%~nxF
-    "%GLSLANG%" -V -gVS -Od -S frag -o "!OUTPUT!" "%%~fF"
+    "%GLSLANG%" -V -gVS -Od -I"%SHARED_INC%" -S frag -o "!OUTPUT!" "%%~fF"
     if errorlevel 1 (
         set "FAIL_REASON=failed to compile %%~nxF"
         goto :report
@@ -48,7 +50,7 @@ for %%F in (*.geom) do (
     set "OUTPUT=%%~nF.spv"
     if /I "%%~nF"=="pointLightShadow" set "OUTPUT=pointLightShadowGeometry.spv"
     echo [COMPILE][GEOM] %%~nxF
-    "%GLSLANG%" -V -gVS -Od -S geom -o "!OUTPUT!" "%%~fF"
+    "%GLSLANG%" -V -gVS -Od -I"%SHARED_INC%" -S geom -o "!OUTPUT!" "%%~fF"
     if errorlevel 1 (
         set "FAIL_REASON=failed to compile %%~nxF"
         goto :report

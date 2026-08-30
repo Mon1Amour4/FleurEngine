@@ -74,10 +74,10 @@
 constexpr uint32_t kVulkanApiVersion = VK_API_VERSION_1_4;
 // Image2D.h has its own CUBEMAP_LAYERS_COUNT macro; this one is deliberately named
 // differently so the two never collide in a translation unit that sees both.
-constexpr uint32_t kCubemapLayersCount = 6;
+constexpr uint32_t kCubemapLayersCount = FL_CUBEMAP_FACES;
 
-constexpr uint32_t MAX_TEXTURES = 4096;
-constexpr uint32_t POINT_LIGHTS_CAPACITY = 100;
+constexpr uint32_t MAX_TEXTURES = FL_MAX_TEXTURES;
+constexpr uint32_t POINT_LIGHTS_CAPACITY = FL_MAX_POINT_LIGHTS;
 
 #pragma endregion
 
@@ -289,7 +289,7 @@ struct backend::impl
     DirectionalLightShadowFrustum BuildDirectionalShadowFrustum(const std::array<Fleur::Vec4, 8>& corners, const Fleur::Vec3& lightDirection,
                                                                 const std::array<Fleur::Vec4, 8>* casterCorners = nullptr,
                                                                 size_t cascadeIndex = std::numeric_limits<size_t>::max()) const;
-    static constexpr size_t kMaxCascadeCount = 16;
+    static constexpr size_t kMaxCascadeCount = FL_MAX_CASCADE_COUNT;
 
     struct DirectionalShadowMatrices
     {

@@ -1,20 +1,15 @@
 #version 450
-
-#define TRANSFORMS_MAX_CUP 1023
-
-#extension GL_KHR_vulkan_glsl : enable
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
+#include "shared/types.h"
 
 layout(set = 0, binding = 0) uniform SceneData {
-    mat4 view;
-    mat4 proj;
-    vec4 cameraPos;
-    vec4 directionalLightColor;
-    vec4 directionalLightDirectionAndIntensity;
-} scene;
+    SFLSceneDataUBO scene;
+};
 
 layout(std430, set = 2, binding = 0) readonly buffer TransformBuffer
 {
-    mat4 transforms[TRANSFORMS_MAX_CUP];
+    mat4 transforms[FL_MAX_NODE_TRANSFORMS];
 } transformBuffer;
 
 layout(push_constant) uniform DrawPushConstants
@@ -45,10 +40,10 @@ layout(location = 2) in vec3 inNormal;
 layout(location = 3) in vec4 inTangent;
 
 layout(location = 0) out vec2 fragTexCoord;
-layout(location = 1) out vec3 outWorldSpaceNormal;
-layout(location = 2) out vec3 outWorldSpaceVertex;
-layout(location = 3) out vec3 outCameraForward;
-layout(location = 4) out vec4 outWorldSpaceTangent;
+layout(location = 1) out vec3 oWdNormal;
+layout(location = 2) out vec3 oWdVertex;
+layout(location = 3) out vec3 oCameraForward;
+layout(location = 4) out vec4 oWdTangent;
 
 void main() 
 {    
@@ -61,15 +56,15 @@ void main()
     gl_Position = scene.proj * scene.view * worldPos;
 
     fragTexCoord = inTexCoord;
-    outWorldSpaceVertex = worldPos.xyz;
-    outCameraForward = scene.cameraPos.xyz - worldPos.xyz;
+    oWdVertex = worldPos.xyz;
+    oCameraForward = scene.cameraPos.xyz - worldPos.xyz;
 
     mat3 worldLinear = mat3(world);
     mat3 worldNormal = transpose(inverse(worldLinear));
-    outWorldSpaceNormal = normalize(worldNormal * inNormal);
+    oWdNormal = normalize(worldNormal * inNormal);
 
     // Tangents are directions, so they use the ordinary linear transform.
     // A mirrored transform reverses the TBN orientation and must flip handedness.
     float determinantSign = determinant(worldLinear) < 0.0 ? -1.0 : 1.0;
-    outWorldSpaceTangent = vec4(worldLinear * inTangent.xyz, inTangent.w * determinantSign);
+    oWdTangent = vec4(worldLinear * inTangent.xyz, inTangent.w * determinantSign);
 }

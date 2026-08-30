@@ -1,11 +1,13 @@
 #version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
 #extension GL_EXT_nonuniform_qualifier : enable
 
 layout(location = 0) in vec2 uv;
 
 layout(location = 0) out vec4 outColor;
 
-layout(set = 0, binding = 0) uniform sampler2D texSampler[4096];
+layout(set = 0, binding = 0) uniform sampler2D texSampler[FL_MAX_TEXTURES];
 
 layout(push_constant) uniform PushConsts
 {

@@ -1,15 +1,14 @@
 #version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
+#include "shared/types.h"
 
 layout(location = 0) out vec2 texCoords;
 
 layout(set = 0, binding = 0) uniform SceneData
 {
-    mat4 view;
-    mat4 proj;
-    vec4 cameraPos;
-    vec4 directionalLightColor;
-    vec4 directionalLightDirectionAndIntensity;
-} scene;
+    SFLSceneDataUBO scene;
+};
 
 void main()
 {

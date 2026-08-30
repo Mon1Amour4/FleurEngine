@@ -1,6 +1,6 @@
 #version 450
-
-#define TRANSFORMS_MAX_CUP 1023
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
 
 layout(push_constant) uniform PushConsts
 {

@@ -11,6 +11,8 @@ SET(PROJECT_HEADERS
     # IRenderer
     ../IRenderer.hpp
     ../Graphics.hpp
+    ../shared/constants.h
+    ../shared/types.h
     ../RenderViews.hpp
     # Vulkan
     PrivateVulkanImpl.hpp

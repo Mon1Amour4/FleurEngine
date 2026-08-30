@@ -1,4 +1,7 @@
 #version 450
+#extension GL_GOOGLE_include_directive : enable
+#include "shared/constants.h"
+#include "shared/types.h"
 #extension GL_EXT_nonuniform_qualifier : enable
 
 layout(location = 0) in vec2 texCoords;
@@ -6,24 +9,20 @@ layout(location = 0) out vec4 finalColor;
 
 layout(set = 0, binding = 0) uniform SceneData
 {
-    mat4 view;
-    mat4 proj;
-    vec4 cameraPos;
-    vec4 directionalLightColor;
-    vec4 directionalLightDirectionAndIntensity;
-} scene;
+    SFLSceneDataUBO scene;
+};
 
 layout(set = 1, binding = 0) uniform sampler2D gPosition;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
 layout(set = 1, binding = 2) uniform sampler2D gAlbedoSpec;
 
-const int maxPointLights = 100;
+const int maxPointLights = FL_MAX_POINT_LIGHTS;
 const int shadowedPointLights = maxPointLights;
 
 struct PointLight { vec3 pos; float radius; vec3 color; float intensity; };
-layout(std430, set = 2, binding = 0) readonly buffer PointLightBuff { PointLight lights[maxPointLights]; } pointLights;
+layout(std430, set = 2, binding = 0) readonly buffer PointLightBuff { SFLPointLight lights[maxPointLights]; } pointLights;
 layout(set = 3, binding = 0) uniform sampler2DArray shadowMapSampler;
-layout(std140, set = 3, binding = 1) uniform DirectionalShadowMatrices { mat4 lightSpaceMatrices[16]; uint cascadeCount; vec4 cascadeSplits[4]; } shadow;
+layout(std140, set = 3, binding = 1) uniform DirectionalShadowMatrices { mat4 lightSpaceMatrices[FL_MAX_CASCADE_COUNT]; uint cascadeCount; vec4 cascadeSplits[FL_CASCADE_SPLIT_VEC4S]; } shadow;
 layout(set = 4, binding = 0) uniform samplerCube pointLightShadowMaps[maxPointLights];
 
 void main()
@@ -48,7 +47,7 @@ void main()
     vec3 color = albedoSpec.rgb * 0.05 + (albedoSpec.rgb * nDotL + vec3(specular)) * radiance * (1.0 - directionalShadow);
     for (int i = 0; i < maxPointLights; ++i)
     {
-        const PointLight pointLight = pointLights.lights[i];
+        const SFLPointLight pointLight = pointLights.lights[i];
         const vec3 toLight = pointLight.pos - fragPos;
         const float distanceToLight = length(toLight);
         if (distanceToLight > pointLight.radius)
