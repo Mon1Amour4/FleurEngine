@@ -4,9 +4,8 @@
 #include <cstddef>
 #include <vector>
 
-#include "shared/constants.h"
-
 #include "glm/glm.hpp"
+#include "shared/constants.h"
 
 namespace Fleur::Graphics
 {
@@ -78,8 +77,11 @@ enum class LightSampling : uint32_t
 struct FLMaterial
 {
     Fleur::Vec4 baseColorFactor{1.f};
+
     AssetID albedo{0};
     AssetID normal{0};
+    AssetID specular{0};
+
     FLAlphaMode mode{FLAlphaMode::FL_OPAQUE};
     float alphaCutoff{0.f};
 };

@@ -13,8 +13,12 @@
 struct SGPUMaterial
 {
     Fleur::Vec4 baseColorFactor{1};
+
+    // Texture Idx
     int32_t albedo{-1};
     int32_t normal{-1};
+    int32_t specular{-1};
+
     float metallic{1};
     float roughness{1};
     float alphaCutoff{0};
@@ -55,6 +59,7 @@ struct PrimitiveDrawInfo
     // refresh the descriptor exactly once.
     VkDescriptorSet gBufferMaterialDescriptorSet{VK_NULL_HANDLE};
     VkImageView gBufferDiffuseImageView{VK_NULL_HANDLE};
+    VkImageView gBufferNormalImageView{VK_NULL_HANDLE};
     VkImageView gBufferSpecularImageView{VK_NULL_HANDLE};
 
     Fleur::Vec3 boundingBoxCenter{};
@@ -63,6 +68,7 @@ struct PrimitiveDrawInfo
     {
         material.albedo = mat.albedo;
         material.normal = mat.normal;
+        material.specular = mat.specular;
 
         material.alphaCutoff = mat.alphaCutoff;
         material.baseColorFactor = mat.baseColorFactor;
@@ -82,9 +88,9 @@ struct FLFrameDrawItem
     Fleur::Vec3 boundingBoxCenter{};
 };
 
-inline Fleur::Graphics::SFLDrawPushConstants MakeDrawPushConstants(const PrimitiveDrawInfo& info)
+inline SFLDrawPushConstants MakeDrawPushConstants(const PrimitiveDrawInfo& info)
 {
-    Fleur::Graphics::SFLDrawPushConstants constants{};
+    SFLDrawPushConstants constants{};
     constants.albedoTextureIndex = info.material.albedo;
     constants.normalTextureIndex = info.material.normal;
     constants.baseColorFactor = {info.material.baseColorFactor.r, info.material.baseColorFactor.g, info.material.baseColorFactor.b,

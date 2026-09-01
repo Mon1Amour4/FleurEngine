@@ -1,7 +1,7 @@
 #include "ModelFabric.h"
 
-#include <filesystem>
 #include <cmath>
+#include <filesystem>
 #include <numeric>
 #include <unordered_map>
 #include <vector>
@@ -70,7 +70,7 @@ bool ReadAttribute(const cgltf_accessor* accessor, cgltf_size index, cgltf_float
     return true;
 }
 
-} // namespace
+}  // namespace
 
 //======================================================================
 // CGLTFModelFabric
@@ -113,10 +113,11 @@ Fleur::Graphics::AssetID Fleur::Graphics::CGLTFModelFabric::LoadImageAsset(const
         const uint8_t* imageData = cgltf_buffer_view_data(imageBuffer);
         if (!imageData)
             return 0;
-        return assetsManager.LoadImage(imageAssetKey, {.imageSource = IMAGE_SOURCE_MEMORY,
-                                                   .gammaCorrection = srgb ? GAMMA_CORRECTION_SRGB : GAMMA_CORRECTION_LINEAR,
-                                                   .pMemoryData = const_cast<unsigned char*>(imageData),
-                                                   .sizeInMemory = static_cast<uint32_t>(imageBuffer->size)})
+        return assetsManager
+            .LoadImage(imageAssetKey, {.imageSource = IMAGE_SOURCE_MEMORY,
+                                       .gammaCorrection = srgb ? GAMMA_CORRECTION_SRGB : GAMMA_CORRECTION_LINEAR,
+                                       .pMemoryData = const_cast<unsigned char*>(imageData),
+                                       .sizeInMemory = static_cast<uint32_t>(imageBuffer->size)})
             .handle.id;
     }
 
@@ -138,11 +139,12 @@ Fleur::Graphics::AssetID Fleur::Graphics::CGLTFModelFabric::LoadImageAsset(const
             cgltf_options options{};
             if (cgltf_load_buffer_base64(&options, decodedSize, base64, &decodedData) == cgltf_result_success)
             {
-                const AssetID imageId = assetsManager.LoadImage(imageAssetKey, {.imageSource = IMAGE_SOURCE_MEMORY,
-                                                                              .gammaCorrection = srgb ? GAMMA_CORRECTION_SRGB : GAMMA_CORRECTION_LINEAR,
-                                                                              .pMemoryData = static_cast<unsigned char*>(decodedData),
-                                                                              .sizeInMemory = static_cast<uint32_t>(decodedSize)})
-                                             .handle.id;
+                const AssetID imageId = assetsManager
+                                            .LoadImage(imageAssetKey, {.imageSource = IMAGE_SOURCE_MEMORY,
+                                                                       .gammaCorrection = srgb ? GAMMA_CORRECTION_SRGB : GAMMA_CORRECTION_LINEAR,
+                                                                       .pMemoryData = static_cast<unsigned char*>(decodedData),
+                                                                       .sizeInMemory = static_cast<uint32_t>(decodedSize)})
+                                            .handle.id;
                 free(decodedData);
                 return imageId;
             }
@@ -151,8 +153,8 @@ Fleur::Graphics::AssetID Fleur::Graphics::CGLTFModelFabric::LoadImageAsset(const
 
     if (image.uri)
     {
-        return assetsManager.LoadImage(imageAssetKey, {.imageSource = IMAGE_SOURCE_DISK,
-                                                       .gammaCorrection = srgb ? GAMMA_CORRECTION_SRGB : GAMMA_CORRECTION_LINEAR})
+        return assetsManager
+            .LoadImage(imageAssetKey, {.imageSource = IMAGE_SOURCE_DISK, .gammaCorrection = srgb ? GAMMA_CORRECTION_SRGB : GAMMA_CORRECTION_LINEAR})
             .handle.id;
     }
 
@@ -203,14 +205,15 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
             const cgltf_float* color = currentMaterial->pbr_metallic_roughness.base_color_factor;
             Color c(color[0], color[1], color[2], color[3]);
 
-            const std::string materialName = std::string(m_Name) + "#material_" + std::to_string(i) + "#" + s_SolidImageName +
-                                              std::to_string(c.ToRGBA8());
+            const std::string materialName = std::string(m_Name) + "#material_" + std::to_string(i) + "#" + s_SolidImageName + std::to_string(c.ToRGBA8());
 
             flMaterial.albedo = assetsManager->LoadImage(materialName, {.imageSource = IMAGE_SOURCE_COLOR, .color = c}).handle.id;
         }
 
         if (currentMaterial->normal_texture.texture)
             ProcessNormalTexture(currentMaterial->normal_texture, flMaterial, *assetsManager.get());
+        if (currentMaterial->has_specular)
+            ProcessSpeculatTexture(currentMaterial->specular.specular_texture, flMaterial, *assetsManager.get());
 
         info.materials.push_back(std::move(flMaterial));
     }
@@ -268,7 +271,8 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
                             uint32_t materialIdx = static_cast<uint32_t>(cgltfPrimitive.material - m_Data->materials);
                             FLAlphaMode alphaMode = process_alpha_mode(cgltfPrimitive.material->alpha_mode);
 
-                            Model::Mesh::Primitive importedPrimitive = process_primitive(info.m_Vertices, info.m_Indices, cgltfPrimitive, materialIdx, alphaMode);
+                            Model::Mesh::Primitive importedPrimitive =
+                                process_primitive(info.m_Vertices, info.m_Indices, cgltfPrimitive, materialIdx, alphaMode);
                             if (importedPrimitive.GetVertexCount() == 0 || importedPrimitive.GetIdxCount() == 0)
                                 continue;
 
@@ -458,9 +462,8 @@ Fleur::Graphics::Model::Mesh::Primitive Fleur::Graphics::CGLTFModelFabric::proce
 
             if (!tangentAccessor && texcoordAccessor)
             {
-                const auto frame = AccumulateTriangleTangent(
-                    sourceVertices[i0].Position, sourceVertices[i1].Position, sourceVertices[i2].Position,
-                    sourceVertices[i0].TexCoord, sourceVertices[i1].TexCoord, sourceVertices[i2].TexCoord);
+                const auto frame = AccumulateTriangleTangent(sourceVertices[i0].Position, sourceVertices[i1].Position, sourceVertices[i2].Position,
+                                                             sourceVertices[i0].TexCoord, sourceVertices[i1].TexCoord, sourceVertices[i2].TexCoord);
                 if (frame.valid)
                 {
                     tangentAccum[i0] += frame.tangent;
@@ -554,13 +557,22 @@ Fleur::Graphics::FLAlphaMode Fleur::Graphics::CGLTFModelFabric::process_alpha_mo
     }
 }
 
-void Fleur::Graphics::CGLTFModelFabric::ProcessNormalTexture(const cgltf_texture_view& normalTexture, Fleur::Graphics::FLMaterial& material,
+void Fleur::Graphics::CGLTFModelFabric::ProcessNormalTexture(const cgltf_texture_view& view, Fleur::Graphics::FLMaterial& material,
                                                              Fleur::AssetsManager& assetsManager)
 {
-    if (!normalTexture.texture || !normalTexture.texture->image)
+    if (!view.texture || !view.texture->image)
         return;
 
-    material.normal = LoadImageAsset(*normalTexture.texture->image, assetsManager, false);
+    material.normal = LoadImageAsset(*view.texture->image, assetsManager, false);
+}
+
+void Fleur::Graphics::CGLTFModelFabric::ProcessSpeculatTexture(const cgltf_texture_view& view, Fleur::Graphics::FLMaterial& material,
+                                                               Fleur::AssetsManager& assetsManager)
+{
+    if (!view.texture || !view.texture->image)
+        return;
+
+    material.specular = LoadImageAsset(*view.texture->image, assetsManager, false);
 }
 
 void Fleur::Graphics::CGLTFModelFabric::PrintNodeMeshes(const cgltf_data* data)

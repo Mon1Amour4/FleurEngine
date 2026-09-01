@@ -121,8 +121,7 @@ void vk::backend::ConfigureDebugDraw(const SFLDebugDrawShaders& shaders)
         FVkShaderProgram* geometryProgram = pImpl->getOrCreateShaderProgram(shaders.geometry);
 
         pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), primitivesProgram, geometryProgram, pImpl->m_TextureDescriptorSet,
-                                   pImpl->m_MultisampledRenderTarget->GetSamplesCount(), pImpl->m_Device->GetDepthFormat(),
-                                   pImpl->m_FramesInFlight);
+                                   pImpl->m_MultisampledRenderTarget->GetSamplesCount(), pImpl->m_Device->GetDepthFormat(), pImpl->m_FramesInFlight);
     }
 }
 void vk::backend::ConfigureOverlay(SFLShaderStages shaderStages)
@@ -258,8 +257,7 @@ vk::backend::impl::impl(bool enableValidation,
     m_Frames.resize(m_FramesInFlight);
     const FVkFrameContext frameContext{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker(),
                                        static_cast<uint32_t>(m_Device->GetGraphicsQueueFamilyIndex()), m_FramesInFlight};
-    for (FVkFrame& frame : m_Frames)
-        frame.Init(frameContext);
+    for (FVkFrame& frame : m_Frames) frame.Init(frameContext);
 
     createRenderFinishedSemaphores();
 
@@ -312,8 +310,7 @@ vk::backend::impl::~impl()
     m_PointLightShadowMaps.Destroy();
 
     // 1. Synchronization objects
-    for (FVkFrame& frame : m_Frames)
-        frame.Destroy(m_Device->GetLogicalDevice());
+    for (FVkFrame& frame : m_Frames) frame.Destroy(m_Device->GetLogicalDevice());
     destroyRenderFinishedSemaphores();
 
     m_GBufferMaterialDescriptors.destroy_pools(m_Device->GetLogicalDevice());
@@ -897,7 +894,7 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
         m_GBufferProgram = program;
 
         std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolSizes{{
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2},  // diffuse + specular per primitive
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3},  // diffuse + normal + specular per primitive
         }};
         m_GBufferMaterialDescriptors.init(m_Device->GetLogicalDevice(), 1024, poolSizes);
         m_GBufferMaterialDescriptorsInitialized = true;
@@ -1075,7 +1072,7 @@ void vk::backend::impl::ExecuteDirectionalShadowSubpass()
         frame.scene.m_SceneNodeTransformsDescriptor,
         frame.scene.m_DirectionalShadowMatricesDescriptor,
     };
-    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), shadowDescriptorSets.data(), shadowDescriptorSets.size());
+    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), shadowDescriptorSets.data(), 0, shadowDescriptorSets.size());
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
@@ -1123,7 +1120,7 @@ void vk::backend::impl::ExecutePointLightShadowSubpass()
 
         cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
         cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
-        cmd.BindDescriptorSets(m_PointLightShadowMaps.GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, 1);
+        cmd.BindDescriptorSets(m_PointLightShadowMaps.GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, 0, 1);
 
         for (const auto& drawItem : m_OpaqueDrawItems)
         {
@@ -1245,7 +1242,7 @@ void vk::backend::impl::ExecuteMainPass()
 
     cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Opaque Pass");
     updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
-    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), descriptorSets.size());
+    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
@@ -1604,24 +1601,44 @@ VkDescriptorSet vk::backend::impl::GetGBufferMaterialDescriptorSet(PrimitiveDraw
                                                                    VkImageView fallbackImageView)
 {
     VkImageView diffuseImageView = fallbackImageView;
+    VkImageView normalImageView = fallbackImageView;
+    VkImageView specularImageView = fallbackImageView;
+    bool needsUpdate = false;
+
     if (primitive.material.albedo >= 0)
     {
         const auto texture = m_TextureMap.find(primitive.material.albedo);
         if (texture != m_TextureMap.end() && texture->second.GetImageView() != VK_NULL_HANDLE)
             diffuseImageView = texture->second.GetImageView();
+        needsUpdate = true;
+    }
+    if (primitive.material.normal >= 0)
+    {
+        const auto texture = m_TextureMap.find(primitive.material.normal);
+        if (texture != m_TextureMap.end() && texture->second.GetImageView() != VK_NULL_HANDLE)
+            normalImageView = texture->second.GetImageView();
+        needsUpdate = true;
+    }
+    if (primitive.material.specular >= 0)
+    {
+        const auto texture = m_TextureMap.find(primitive.material.specular);
+        if (texture != m_TextureMap.end() && texture->second.GetImageView() != VK_NULL_HANDLE)
+            specularImageView = texture->second.GetImageView();
+        needsUpdate = true;
     }
 
-    const VkImageView specularImageView = fallbackImageView;
     if (primitive.gBufferMaterialDescriptorSet == VK_NULL_HANDLE)
         primitive.gBufferMaterialDescriptorSet = m_GBufferMaterialDescriptors.allocate(m_Device->GetLogicalDevice(), materialSetLayout, 1);
 
-    if (primitive.gBufferDiffuseImageView != diffuseImageView || primitive.gBufferSpecularImageView != specularImageView)
+    if (needsUpdate == true)
     {
         vk::abstraction::DescriptorWriter materialWriter{};
         materialWriter.write_image(0, diffuseImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        materialWriter.write_image(1, specularImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        materialWriter.write_image(1, normalImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        materialWriter.write_image(2, specularImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
         materialWriter.update_set(m_Device->GetLogicalDevice(), primitive.gBufferMaterialDescriptorSet);
         primitive.gBufferDiffuseImageView = diffuseImageView;
+        primitive.gBufferSpecularImageView = specularImageView;
         primitive.gBufferSpecularImageView = specularImageView;
     }
 
@@ -1694,17 +1711,15 @@ void vk::backend::impl::ExecuteGBufferPass()
     const VkImageView fallbackImageView = m_TextureMap[m_FallbackTextureIdx].GetImageView();
     const VkDescriptorSetLayout materialSetLayout = m_GBufferProgram->GetSetLayout(1);
 
+    // Update Scene data only once per frame
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneDataDescriptor, 0, 1);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, 2, 1);
+
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
         auto& primitive = m_Primitives[drawItem.primitiveIdx];
-        const VkDescriptorSet materialDescriptorSet = GetGBufferMaterialDescriptorSet(primitive, materialSetLayout, fallbackImageView);
-
-        std::array<VkDescriptorSet, 3> descriptorSets{
-            frame.scene.m_SceneDataDescriptor,
-            materialDescriptorSet,
-            frame.scene.m_SceneNodeTransformsDescriptor,
-        };
-        cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), descriptorSets.data(), descriptorSets.size());
+        VkDescriptorSet materialDescriptorSet = GetGBufferMaterialDescriptorSet(primitive, materialSetLayout, fallbackImageView);
+        cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &materialDescriptorSet, 1, 1);
 
         SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
         pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
@@ -1757,7 +1772,7 @@ void vk::backend::impl::ExecuteLightingPass()
 
     std::array<VkDescriptorSet, 5> descriptorSets{frame.scene.m_SceneDataDescriptor, m_GBufferLightingDescriptorSet, m_PointLightsDescriptorSet,
                                                   frame.scene.m_ShadowMapDescriptorSet, m_PointLightShadowMapsDescriptorSet};
-    cmd.BindDescriptorSets(m_DeferredLightingProgram->GetVkPipelineLayout(), descriptorSets.data(), descriptorSets.size());
+    cmd.BindDescriptorSets(m_DeferredLightingProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
     cmd.Draw(3);
     cmd.EndRendering();
 
@@ -1825,7 +1840,7 @@ void vk::backend::impl::ExecuteTransparentPass()
     std::array<VkDescriptorSet, 7> descriptorSets{
         frame.scene.m_SceneDataDescriptor,    m_TextureDescriptorSet,         frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
         frame.scene.m_ShadowMapDescriptorSet, m_ShadowMapOffsetDescriptorSet, m_PointLightShadowMapsDescriptorSet};
-    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), descriptorSets.size());
+    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
 
     for (const auto& drawItem : m_TransparentDrawItems)
     {

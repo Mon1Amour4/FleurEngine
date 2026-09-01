@@ -1,14 +1,14 @@
 #include "FVkOverlayPass.h"
 
-#include <cassert>
 #include <array>
+#include <cassert>
 
 FVkOverlayPass::~FVkOverlayPass()
 {
 }
 
-void FVkOverlayPass::Create(const FVkDevice* device, const FVkSwapchain* swapchain, VkDescriptorSet texturesDescriptorSet,
-                            uint32_t shadowMapTextureSlot, VkSampleCountFlagBits sampleCount, VkFormat depthFormat, uint32_t framesInFlight)
+void FVkOverlayPass::Create(const FVkDevice* device, const FVkSwapchain* swapchain, VkDescriptorSet texturesDescriptorSet, uint32_t shadowMapTextureSlot,
+                            VkSampleCountFlagBits sampleCount, VkFormat depthFormat, uint32_t framesInFlight)
 {
     m_Device = device->GetLogicalDevice();
     m_DescriptorCapabilities = device->GetDescriptorCapabilities();
@@ -24,8 +24,7 @@ void FVkOverlayPass::Create(const FVkDevice* device, const FVkSwapchain* swapcha
     {
         FVkBuffer& buffer = m_Buffers.emplace_back();
         buffer.Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
-                    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sizeof(OverlayVertex) * kMaxVertsPerFrame,
-                    sizeof(OverlayVertex));
+                    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sizeof(OverlayVertex) * kMaxVertsPerFrame, sizeof(OverlayVertex));
     }
 
     m_Initialized = true;
@@ -115,7 +114,7 @@ void FVkOverlayPass::Record(FVkCommandBuffer& cmd, uint32_t frameIndex)
     cmd.BindPipeline(m_Pipeline->GetPipeline());
     cmd.BindVertexBuffer(&m_Buffers[frameIndex].GetBuffer());
     std::array<VkDescriptorSet, 2> descriptorSets{m_TexturesDescriptorSet, m_ShadowMapDescriptorSet};
-    cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), descriptorSets.data(), descriptorSets.size());
+    cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
     for (const auto& drawInfo : m_DrawInfos)
     {
         const auto& material = m_Materials[drawInfo.materialIdx];

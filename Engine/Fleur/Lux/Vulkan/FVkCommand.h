@@ -49,7 +49,7 @@ public:
 
     void BindVertexBuffer(VkBuffer* buffer);
     void BindIndexBuffer(VkBuffer* buffer, VkIndexType indextype);
-    void BindDescriptorSets(VkPipelineLayout pipelineLayout, VkDescriptorSet* descriptorSets, uint32_t descriptorSetsCount);
+    void BindDescriptorSets(VkPipelineLayout pipelineLayout, VkDescriptorSet* descriptorSets, uint32_t firstSet, uint32_t descriptorSetsCount);
 
     void CmdBeginDebugLabel(PFN_vkCmdBeginDebugUtilsLabelEXT func, const char* name);
     void CmdEndDebugLabel(PFN_vkCmdEndDebugUtilsLabelEXT func);

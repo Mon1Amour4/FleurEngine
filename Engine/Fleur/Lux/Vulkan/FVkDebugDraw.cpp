@@ -5,7 +5,6 @@
 
 FVkDebugDraw::~FVkDebugDraw()
 {
-
     m_LineBuffers.clear();
     m_LineBuffers.shrink_to_fit();
 
@@ -14,8 +13,7 @@ FVkDebugDraw::~FVkDebugDraw()
 }
 
 void FVkDebugDraw::Create(const FVkDevice* device, const FVkSwapchain* swapchain, FVkShaderProgram* primitivesProgram, FVkShaderProgram* geometryProgram,
-                          VkDescriptorSet geometryTexturesDescriptorSet, VkSampleCountFlagBits sampleCount,
-                          VkFormat depthFormat, uint32_t framesInFlight)
+                          VkDescriptorSet geometryTexturesDescriptorSet, VkSampleCountFlagBits sampleCount, VkFormat depthFormat, uint32_t framesInFlight)
 {
     m_Device = device->GetLogicalDevice();
     m_DescriptorCapabilities = device->GetDescriptorCapabilities();
@@ -120,7 +118,6 @@ void FVkDebugDraw::createPipelines()
         m_QuadPipeline = &m_GeometryProgram->GetPipeline(quadPipelineInfo);
         assert(m_QuadPipeline);
     }
-
 }
 
 static uint32_t to8(float v)
@@ -189,13 +186,11 @@ void FVkDebugDraw::Frustum(const Fleur::Mat4& invViewProj, Fleur::Vec3 color)
     }
 
     static constexpr std::array<std::pair<uint32_t, uint32_t>, 12> edges = {
-        std::make_pair(0u, 1u), std::make_pair(1u, 2u), std::make_pair(2u, 3u), std::make_pair(3u, 0u), std::make_pair(4u, 5u),
-        std::make_pair(5u, 6u), std::make_pair(6u, 7u), std::make_pair(7u, 4u), std::make_pair(0u, 4u), std::make_pair(1u, 5u),
-        std::make_pair(2u, 6u), std::make_pair(3u, 7u),
+        std::make_pair(0u, 1u), std::make_pair(1u, 2u), std::make_pair(2u, 3u), std::make_pair(3u, 0u), std::make_pair(4u, 5u), std::make_pair(5u, 6u),
+        std::make_pair(6u, 7u), std::make_pair(7u, 4u), std::make_pair(0u, 4u), std::make_pair(1u, 5u), std::make_pair(2u, 6u), std::make_pair(3u, 7u),
     };
 
-    for (const auto& [a, b] : edges)
-        AddLine(worldCorners[a], worldCorners[b], color);
+    for (const auto& [a, b] : edges) AddLine(worldCorners[a], worldCorners[b], color);
 }
 
 void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFLCameraData& cameraData, uint32_t frameIndex)
@@ -256,7 +251,7 @@ void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFL
         m_GeometryBuffers[frameIndex].MemCopy(geometry.data(), geometry.size() * sizeof(GeometryVertex));
         cmd.BindPipeline(m_QuadPipeline->GetPipeline());
         cmd.BindVertexBuffer(&m_GeometryBuffers[frameIndex].GetBuffer());
-        cmd.BindDescriptorSets(m_QuadPipeline->GetPipelineLayout(), &m_GeometryTexturesDescriptorSet, 1);
+        cmd.BindDescriptorSets(m_QuadPipeline->GetPipelineLayout(), &m_GeometryTexturesDescriptorSet, 0, 1);
         for (const auto& drawInfo : drawInfos)
         {
             const auto& material = m_GeometryMaterials[drawInfo.materialIdx];
@@ -269,7 +264,6 @@ void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFL
             cmd.Draw(drawInfo.vertexCount, drawInfo.vertexOffset);
         }
     }
-
 }
 void FVkDebugDraw::Clear()
 {

@@ -111,9 +111,9 @@ void FVkCommandBuffer::BindIndexBuffer(VkBuffer* buffer, VkIndexType indextype)
     vkCmdBindIndexBuffer(m_CommandBuffer, *buffer, 0, indextype);
 }
 
-void FVkCommandBuffer::BindDescriptorSets(VkPipelineLayout pipelineLayout, VkDescriptorSet* descriptorSets, uint32_t descriptorSetsCount)
+void FVkCommandBuffer::BindDescriptorSets(VkPipelineLayout pipelineLayout, VkDescriptorSet* descriptorSets, uint32_t firstSet, uint32_t descriptorSetsCount)
 {
-    vkCmdBindDescriptorSets(m_CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, descriptorSetsCount, descriptorSets, 0, nullptr);
+    vkCmdBindDescriptorSets(m_CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, firstSet, descriptorSetsCount, descriptorSets, 0, nullptr);
 }
 
 void FVkCommandBuffer::CmdBeginDebugLabel(PFN_vkCmdBeginDebugUtilsLabelEXT func, const char* name)
