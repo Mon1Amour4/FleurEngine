@@ -1,5 +1,9 @@
 #include "Lux.h"
 
+#include <array>
+#include <cmath>
+#include <utility>
+
 #include "Application.h"
 #include "AssetsManager.h"
 #include "Image2D.h"
@@ -7,10 +11,6 @@
 #include "Lux.h"
 #include "Services/ServiceLocator.h"
 #include "Shader.h"
-
-#include <array>
-#include <cmath>
-#include <utility>
 
 // All backends are compiled in; the active one is selected at runtime.
 #include "OpenGL/Renderer_OpenGL.h"
@@ -66,11 +66,11 @@ void Renderer::initBackend()
     bool validation = true;
 
     if (m_Api == Fleur::Graphics::EGraphicsAPI::OpenGL)
-        m_Backend = new gl::backend(validation, window, framebufferSize, fallbackView, m_MaxPointLights, m_CascadeCount,
-                                     m_DirectionalLightSampling, m_PointLightSampling, Fleur::Log::GetCoreLogger());
+        m_Backend = new gl::backend(validation, window, framebufferSize, fallbackView, m_MaxPointLights, m_CascadeCount, m_DirectionalLightSampling,
+                                    m_PointLightSampling, Fleur::Log::GetCoreLogger());
     else
-        m_Backend = new vk::backend(validation, window, framebufferSize, fallbackView, m_MaxPointLights, m_CascadeCount,
-                                     m_DirectionalLightSampling, m_PointLightSampling, Fleur::Log::GetCoreLogger());
+        m_Backend = new vk::backend(validation, window, framebufferSize, fallbackView, m_MaxPointLights, m_CascadeCount, m_DirectionalLightSampling,
+                                    m_PointLightSampling, Fleur::Log::GetCoreLogger());
 
     m_Backend->SetShaderRegistry(*m_ShaderRegistry);
     // TEMP_DEBUG_F4_NORMAL_MAP: keep backend state aligned with the frontend default.
@@ -91,15 +91,14 @@ void Renderer::InitializePipelines()
     m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Opaque, {"opaque.vert", "opaque.frag"});
     m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Deferred, {"opaque.vert", "deferred.frag"});
     m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::DeferredLighting, {"deferredLighting.vert", "deferredLighting.frag"});
-    m_Backend->ConfigureDebugDraw({.primitives = {"debug.vert", "debug.frag"},
-                                   .geometry = {"debugGeometry.vert", "debugGeometry.frag"}});
+    m_Backend->ConfigureDebugDraw({.primitives = {"debug.vert", "debug.frag"}, .geometry = {"debugGeometry.vert", "debugGeometry.frag"}});
     m_Backend->ConfigureOverlay({"overlay.vert", "overlay.frag"});
 
     m_Backend->CreateShadowPass(Fleur::Graphics::EFLShadowPassKind::Directional,
                                 {.vertex = "shadow.vert", .fragment = "shadow.frag", .geometry = "shadow.geom"});
 
     m_Backend->CreateShadowPass(Fleur::Graphics::EFLShadowPassKind::PointLight,
-                                 {.vertex = "pointLightShadow.vert", .fragment = "pointLightShadow.frag", .geometry = "pointLightShadow.geom"});
+                                {.vertex = "pointLightShadow.vert", .fragment = "pointLightShadow.frag", .geometry = "pointLightShadow.geom"});
 
     m_Backend->CreateSkybox(fallbackAsset.handle.id, {"skybox.vert", "skybox.frag"});
 }
@@ -142,19 +141,16 @@ void Renderer::Draw(AssetID model, const Fleur::Mat4& transform)
     m_Backend->Draw(model, transform);
 }
 
-void Renderer::RegisterShadowInstance(AssetID model, const Fleur::Mat4& transform,
-                                      const Fleur::Graphics::BoundingBox& localBounds)
+void Renderer::RegisterShadowInstance(AssetID model, const Fleur::Mat4& transform, const Fleur::Graphics::BoundingBox& localBounds)
 {
     (void)model;
     const Fleur::Vec3 min = localBounds.GetMin();
     const Fleur::Vec3 max = localBounds.GetMax();
     const auto corner = [&](float x, float y, float z) { return Fleur::Vec3(transform * Fleur::Vec4(x, y, z, 1.0f)); };
-    const Fleur::Vec3 corners[8] = {
-        corner(min.x, min.y, min.z), corner(max.x, min.y, min.z), corner(max.x, max.y, min.z), corner(min.x, max.y, min.z),
-        corner(min.x, min.y, max.z), corner(max.x, min.y, max.z), corner(max.x, max.y, max.z), corner(min.x, max.y, max.z)};
+    const Fleur::Vec3 corners[8] = {corner(min.x, min.y, min.z), corner(max.x, min.y, min.z), corner(max.x, max.y, min.z), corner(min.x, max.y, min.z),
+                                    corner(min.x, min.y, max.z), corner(max.x, min.y, max.z), corner(max.x, max.y, max.z), corner(min.x, max.y, max.z)};
 
-    for (const auto& worldCorner : corners)
-        m_ShadowSceneBounds.UpdateBoundingBox(worldCorner, worldCorner);
+    for (const auto& worldCorner : corners) m_ShadowSceneBounds.UpdateBoundingBox(worldCorner, worldCorner);
 
     m_HasShadowSceneBounds = true;
     m_Backend->SetShadowSceneBounds(m_ShadowSceneBounds);
@@ -347,13 +343,11 @@ void DebugDraw::Frustum(const Fleur::Mat4& invViewProj, Color color)
     }
 
     static constexpr std::array<std::pair<uint32_t, uint32_t>, 12> edges = {
-        std::make_pair(0u, 1u), std::make_pair(1u, 2u), std::make_pair(2u, 3u), std::make_pair(3u, 0u), std::make_pair(4u, 5u),
-        std::make_pair(5u, 6u), std::make_pair(6u, 7u), std::make_pair(7u, 4u), std::make_pair(0u, 4u), std::make_pair(1u, 5u),
-        std::make_pair(2u, 6u), std::make_pair(3u, 7u),
+        std::make_pair(0u, 1u), std::make_pair(1u, 2u), std::make_pair(2u, 3u), std::make_pair(3u, 0u), std::make_pair(4u, 5u), std::make_pair(5u, 6u),
+        std::make_pair(6u, 7u), std::make_pair(7u, 4u), std::make_pair(0u, 4u), std::make_pair(1u, 5u), std::make_pair(2u, 6u), std::make_pair(3u, 7u),
     };
 
-    for (const auto& [a, b] : edges)
-        Line(worldCorners[a], worldCorners[b], color);
+    for (const auto& [a, b] : edges) Line(worldCorners[a], worldCorners[b], color);
 }
 
 void DebugDraw::BoundingBox(Fleur::Graphics::BoundingBox boundingBox, Fleur::Mat4 transform, Color color, bool depthTest)
@@ -366,7 +360,7 @@ void DebugDraw::BoundingBox(Fleur::Graphics::BoundingBox boundingBox, Fleur::Mat
     const Fleur::Vec3& mn = boundingBox.GetMin();
     const Fleur::Vec3& mx = boundingBox.GetMax();
     Fleur::Vec3 c[8] = {corner(mn.x, mn.y, mn.z), corner(mx.x, mn.y, mn.z), corner(mx.x, mx.y, mn.z), corner(mn.x, mx.y, mn.z),
-                      corner(mn.x, mn.y, mx.z), corner(mx.x, mn.y, mx.z), corner(mx.x, mx.y, mx.z), corner(mn.x, mx.y, mx.z)};
+                        corner(mn.x, mn.y, mx.z), corner(mx.x, mn.y, mx.z), corner(mx.x, mx.y, mx.z), corner(mn.x, mx.y, mx.z)};
 
     static const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
     Fleur::Vec3 col = color.ToVec3();

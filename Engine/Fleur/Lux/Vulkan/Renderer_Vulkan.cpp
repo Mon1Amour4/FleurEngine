@@ -1600,47 +1600,46 @@ void vk::backend::impl::drawModel(AssetID id, const Fleur::Mat4& modelTransform)
 VkDescriptorSet vk::backend::impl::GetGBufferMaterialDescriptorSet(PrimitiveDrawInfo& primitive, VkDescriptorSetLayout materialSetLayout,
                                                                    VkImageView fallbackImageView)
 {
-    VkImageView diffuseImageView = fallbackImageView;
-    VkImageView normalImageView = fallbackImageView;
-    VkImageView specularImageView = fallbackImageView;
-    bool needsUpdate = false;
+    // A material without a texture still has to own a valid descriptor: the G-buffer shader
+    // samples every binding unconditionally, so an absent texture resolves to the fallback
+    // rather than leaving the binding unwritten.
+    auto resolveView = [&](uint32_t assetId) -> VkImageView
+    {
+        if (assetId == NULL_MATERIAL_IDX)
+            return fallbackImageView;
 
-    if (primitive.material.albedo >= 0)
-    {
-        const auto texture = m_TextureMap.find(primitive.material.albedo);
-        if (texture != m_TextureMap.end() && texture->second.GetImageView() != VK_NULL_HANDLE)
-            diffuseImageView = texture->second.GetImageView();
-        needsUpdate = true;
-    }
-    if (primitive.material.normal >= 0)
-    {
-        const auto texture = m_TextureMap.find(primitive.material.normal);
-        if (texture != m_TextureMap.end() && texture->second.GetImageView() != VK_NULL_HANDLE)
-            normalImageView = texture->second.GetImageView();
-        needsUpdate = true;
-    }
-    if (primitive.material.specular >= 0)
-    {
-        const auto texture = m_TextureMap.find(primitive.material.specular);
-        if (texture != m_TextureMap.end() && texture->second.GetImageView() != VK_NULL_HANDLE)
-            specularImageView = texture->second.GetImageView();
-        needsUpdate = true;
-    }
+        const auto texture = m_TextureMap.find(assetId);
+        if (texture == m_TextureMap.end() || texture->second.GetImageView() == VK_NULL_HANDLE)
+            return fallbackImageView;
+
+        return texture->second.GetImageView();
+    };
 
     if (primitive.gBufferMaterialDescriptorSet == VK_NULL_HANDLE)
         primitive.gBufferMaterialDescriptorSet = m_GBufferMaterialDescriptors.allocate(m_Device->GetLogicalDevice(), materialSetLayout, 1);
 
-    if (needsUpdate == true)
+    vk::abstraction::DescriptorWriter materialWriter{};
+    bool needsUpdate = false;
+
+    // The retained view doubles as the "already written" record, so it is updated next to the
+    // write itself: once the views settle the set is never rewritten, which is what keeps
+    // vkUpdateDescriptorSets off a set still referenced by an in-flight command buffer.
+    auto writeIfChanged = [&](uint32_t binding, VkImageView view, VkImageView& cachedView)
     {
-        vk::abstraction::DescriptorWriter materialWriter{};
-        materialWriter.write_image(0, diffuseImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        materialWriter.write_image(1, normalImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        materialWriter.write_image(2, specularImageView, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        if (view == cachedView)
+            return;
+
+        materialWriter.write_image(binding, view, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+        cachedView = view;
+        needsUpdate = true;
+    };
+
+    writeIfChanged(0, resolveView(primitive.material.albedo), primitive.gBufferDiffuseImageView);
+    writeIfChanged(1, resolveView(primitive.material.normal), primitive.gBufferNormalImageView);
+    writeIfChanged(2, resolveView(primitive.material.specular), primitive.gBufferSpecularImageView);
+
+    if (needsUpdate)
         materialWriter.update_set(m_Device->GetLogicalDevice(), primitive.gBufferMaterialDescriptorSet);
-        primitive.gBufferDiffuseImageView = diffuseImageView;
-        primitive.gBufferSpecularImageView = specularImageView;
-        primitive.gBufferSpecularImageView = specularImageView;
-    }
 
     return primitive.gBufferMaterialDescriptorSet;
 }

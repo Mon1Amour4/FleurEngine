@@ -78,9 +78,9 @@ struct FLMaterial
 {
     Fleur::Vec4 baseColorFactor{1.f};
 
-    AssetID albedo{0};
-    AssetID normal{0};
-    AssetID specular{0};
+    AssetID albedo{NULL_MATERIAL_IDX};
+    AssetID normal{NULL_MATERIAL_IDX};
+    AssetID specular{NULL_MATERIAL_IDX};
 
     FLAlphaMode mode{FLAlphaMode::FL_OPAQUE};
     float alphaCutoff{0.f};

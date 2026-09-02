@@ -15,9 +15,9 @@ struct SGPUMaterial
     Fleur::Vec4 baseColorFactor{1};
 
     // Texture Idx
-    int32_t albedo{-1};
-    int32_t normal{-1};
-    int32_t specular{-1};
+    uint32_t albedo{NULL_MATERIAL_IDX};
+    uint32_t normal{NULL_MATERIAL_IDX};
+    uint32_t specular{NULL_MATERIAL_IDX};
 
     float metallic{1};
     float roughness{1};
@@ -93,6 +93,7 @@ inline SFLDrawPushConstants MakeDrawPushConstants(const PrimitiveDrawInfo& info)
     SFLDrawPushConstants constants{};
     constants.albedoTextureIndex = info.material.albedo;
     constants.normalTextureIndex = info.material.normal;
+    constants.specularTextureIndex = info.material.specular;
     constants.baseColorFactor = {info.material.baseColorFactor.r, info.material.baseColorFactor.g, info.material.baseColorFactor.b,
                                  info.material.baseColorFactor.a};
     constants.alphaCutoff = info.material.alphaCutoff;

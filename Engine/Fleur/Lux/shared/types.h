@@ -11,6 +11,13 @@
 // by a float that fills the hole. A bare vec3, or a lone float between vec4s, would put
 // the two sides at different offsets with nothing to report it.
 
+struct TangentSpace
+{
+    vec3 aNormal;
+    vec3 aTangent;
+    vec3 aBitangent;
+};
+
 struct SFLPointLight
 {
     vec3 pos;
@@ -40,7 +47,7 @@ struct SFLDrawPushConstants
 
     uint albedoTextureIndex;
     uint normalTextureIndex;
-    uint unused1;
+    uint specularTextureIndex;
     uint unused2;
 };
 
