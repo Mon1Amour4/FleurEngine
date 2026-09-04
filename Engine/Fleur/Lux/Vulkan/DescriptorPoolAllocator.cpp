@@ -36,10 +36,7 @@ VkDescriptorPool vk::abstraction::DescriptorAllocator::create_pool(VkDevice devi
 
     VkDescriptorPoolCreateInfo pool_info = {};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    // A set layout that carries UPDATE_AFTER_BIND can only be allocated from a pool that
-    // also declares it, and the layouts here come from shader reflection — so any of them
-    // may turn out to need it.
-    pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+    pool_info.flags = m_PoolFlags;
     pool_info.maxSets = setCount;
     pool_info.poolSizeCount = (uint32_t)poolSizes.size();
     pool_info.pPoolSizes = poolSizes.data();
@@ -50,10 +47,12 @@ VkDescriptorPool vk::abstraction::DescriptorAllocator::create_pool(VkDevice devi
     return newPool;
 }
 
-void vk::abstraction::DescriptorAllocator::init(VkDevice device, uint32_t maxSets, std::span<PoolSizeRatio> poolRatios)
+void vk::abstraction::DescriptorAllocator::init(VkDevice device, VkDescriptorPoolCreateFlags poolFlags, uint32_t initialSets,
+                                                std::span<PoolSizeRatio> poolRatios)
 {
-    assert(maxSets > 0);
+    assert(initialSets > 0);
 
+    m_PoolFlags = poolFlags;
     m_Ratios.clear();
 
     for (auto r : poolRatios)
@@ -61,9 +60,9 @@ void vk::abstraction::DescriptorAllocator::init(VkDevice device, uint32_t maxSet
         m_Ratios.push_back(r);
     }
 
-    VkDescriptorPool newPool = create_pool(device, maxSets, poolRatios);
+    VkDescriptorPool newPool = create_pool(device, initialSets, poolRatios);
 
-    m_SetsPerPool = maxSets * 1.5;  // grow it next allocation
+    m_SetsPerPool = initialSets * 1.5;  // grow it next allocation
 
     m_ReadyPools.push_back(newPool);
 }
@@ -166,8 +165,7 @@ void vk::abstraction::DescriptorWriter::write_image(int binding, VkImageView ima
     writes.push_back(write);
 }
 
-void vk::abstraction::DescriptorWriter::write_image_array(int binding, const VkDescriptorImageInfo* pImageInfos, uint32_t imageCount,
-                                                           VkDescriptorType type)
+void vk::abstraction::DescriptorWriter::write_image_array(int binding, const VkDescriptorImageInfo* pImageInfos, uint32_t imageCount, VkDescriptorType type)
 {
     assert(pImageInfos != nullptr);
     assert(imageCount > 0);

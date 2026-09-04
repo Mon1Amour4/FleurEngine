@@ -30,7 +30,7 @@ void FVkFrame::Init(const FVkFrameContext& context)
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, context.framesInFlight * 2},      // camera data + directional shadow matrices
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, context.framesInFlight},  // shadowMap
     };
-    frameDescriptors.init(context.device, 1000, poolSizes);
+    frameDescriptors.init(context.device, 0, 1000, poolSizes);
 
     m_CommandPools.Init(context.device, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, context.graphicsQueueFamilyIndex);
     m_CommandBuffers.Init(context.device, m_CommandPools.GetCommandPool(), VK_COMMAND_BUFFER_LEVEL_PRIMARY);

@@ -32,4 +32,6 @@ inline void VkCheck(VkResult result, const char* expr, const char* file, int lin
     }
 }
 
+void SetDebugName(VkDevice device, VkObjectType objectType, uint64_t handle, const char* name);
+
 #define VK_CHECK(expr) VkCheck((expr), #expr, __FILE__, __LINE__)

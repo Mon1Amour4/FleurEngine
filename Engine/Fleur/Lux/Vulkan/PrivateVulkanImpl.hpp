@@ -26,18 +26,18 @@
 #include "FVkCommand.h"
 #include "FVkDebugDraw.h"
 #include "FVkDebugMessenger.h"
+#include "FVkDevice.h"
 #include "FVkDrawList.h"
 #include "FVkDynamicRendering.h"
-#include "FVkGBuffer.h"
-#include "FVkDevice.h"
-#include "FVkInstance.h"
 #include "FVkFloor.h"
 #include "FVkFrame.h"
+#include "FVkGBuffer.h"
+#include "FVkInstance.h"
 #include "FVkMultisampler.h"
 #include "FVkOverlayPass.h"
 #include "FVkPipeline.h"
-#include "FVkShaderProgram.h"
 #include "FVkPipelineLayout.h"
+#include "FVkShaderProgram.h"
 #include "FVkShaderReflection.h"
 #include "FVkShadowCascades.h"
 #include "FVkSkybox.h"
@@ -174,8 +174,7 @@ struct backend::impl
                        const FLInstanceItem* srcInstances, uint32_t instanceCount);
     void unregisterModel(AssetID id);
     void drawModel(AssetID id, const Fleur::Mat4& transform);
-    VkDescriptorSet GetGBufferMaterialDescriptorSet(PrimitiveDrawInfo& primitive, VkDescriptorSetLayout materialSetLayout,
-                                                     VkImageView fallbackImageView);
+    VkDescriptorSet GetGBufferMaterialDescriptorSet(PrimitiveDrawInfo& primitive, VkDescriptorSetLayout materialSetLayout, VkImageView fallbackImageView);
     void ClearFrameDrawItems();
 
     uint32_t m_CurrentFrame{0};
@@ -205,7 +204,8 @@ struct backend::impl
     FVkUploadContext uploadContext()
     {
         return FVkUploadContext{{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()},
-                                m_ImmediateCommandPool->GetCommandPool(), m_Device->GetGraphicsQueue()};
+                                m_ImmediateCommandPool->GetCommandPool(),
+                                m_Device->GetGraphicsQueue()};
     }
 
     void createTexture(Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
@@ -231,7 +231,10 @@ struct backend::impl
     FVkShadowCascades m_ShadowCascades;
 
     // ---------- textures ----------
-    VkDescriptorSet m_TextureDescriptorSet{VK_NULL_HANDLE};
+    vk::abstraction::DescriptorAllocator m_GlobalTexturesAllocator;
+    VkDescriptorSetLayout m_GlobalTexturesDst{VK_NULL_HANDLE};
+    VkDescriptorSet m_TextureSet{VK_NULL_HANDLE};
+
     VkDescriptorPool m_DescriptorPool{VK_NULL_HANDLE};
 
     void initializeOpaqueDescriptorSets();

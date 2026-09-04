@@ -262,7 +262,6 @@ VkFormat FindSupportedFormat(VkPhysicalDevice device, const std::vector<VkFormat
         {
             return format;
         }
-
     }
 
     assert(false);
@@ -403,4 +402,20 @@ uint32_t GetFormatSize(VkFormat format)
         assert(false && "Unsupported VkFormat in GetFormatSize");
         return 0;
     }
+}
+
+void SetDebugName(VkDevice device, VkObjectType objectType, uint64_t handle, const char* name)
+{
+    VkDebugUtilsObjectNameInfoEXT info{
+        .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
+        .pNext = nullptr,
+        .objectType = objectType,
+        .objectHandle = handle,
+        .pObjectName = name,
+    };
+
+    auto vkSetDebugUtilsObjectNameEXT = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(vkGetDeviceProcAddr(device, "vkSetDebugUtilsObjectNameEXT"));
+
+    if (vkSetDebugUtilsObjectNameEXT)
+        vkSetDebugUtilsObjectNameEXT(device, &info);
 }

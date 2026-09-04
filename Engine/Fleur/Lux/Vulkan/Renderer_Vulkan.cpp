@@ -120,7 +120,7 @@ void vk::backend::ConfigureDebugDraw(const SFLDebugDrawShaders& shaders)
         FVkShaderProgram* primitivesProgram = pImpl->getOrCreateShaderProgram(shaders.primitives);
         FVkShaderProgram* geometryProgram = pImpl->getOrCreateShaderProgram(shaders.geometry);
 
-        pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), primitivesProgram, geometryProgram, pImpl->m_TextureDescriptorSet,
+        pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), primitivesProgram, geometryProgram, pImpl->m_TextureSet,
                                    pImpl->m_MultisampledRenderTarget->GetSamplesCount(), pImpl->m_Device->GetDepthFormat(), pImpl->m_FramesInFlight);
     }
 }
@@ -286,7 +286,7 @@ vk::backend::impl::impl(bool enableValidation,
     TransitionTextureNow(uploadContext(), *m_MultisampledRenderTarget->GetTexture(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     m_OverlayPass = std::make_unique<FVkOverlayPass>();
-    m_OverlayPass->Create(m_Device.get(), m_Swapchain.get(), m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_MultisampledRenderTarget->GetSamplesCount(),
+    m_OverlayPass->Create(m_Device.get(), m_Swapchain.get(), m_TextureSet, kDebugShadowMapTextureSlot, m_MultisampledRenderTarget->GetSamplesCount(),
                           m_Device->GetDepthFormat(), m_FramesInFlight);
 
     m_DebugDraw = std::make_unique<FVkDebugDraw>();
@@ -300,6 +300,40 @@ vk::backend::impl::impl(bool enableValidation,
 
     m_GBuffer = std::make_unique<FVkGBuffer>(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), swapchainExtent.width,
                                              swapchainExtent.height);
+
+    // 1 image sampler per set, 1 set up front -> maxSets = 1, one descriptor total.
+    std::vector<vk::abstraction::DescriptorAllocator::PoolSizeRatio> poolSizes = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, FL_MAX_TEXTURES},
+    };
+    m_GlobalTexturesAllocator.init(m_Device->GetLogicalDevice(), VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, 1, poolSizes);
+
+    VkDescriptorSetLayoutBinding layoutBinding{};
+    layoutBinding.binding = 0;
+    layoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    layoutBinding.descriptorCount = FL_MAX_TEXTURES;
+    layoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    layoutBinding.pImmutableSamplers = nullptr;
+
+    VkDescriptorBindingFlags bindingFlags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+
+    VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo{};
+    bindingFlagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+    bindingFlagsInfo.bindingCount = 1;
+    bindingFlagsInfo.pBindingFlags = &bindingFlags;
+
+    VkDescriptorSetLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layoutInfo.pNext = &bindingFlagsInfo;
+    layoutInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+    layoutInfo.bindingCount = 1;
+    layoutInfo.pBindings = &layoutBinding;
+
+    VK_CHECK(vkCreateDescriptorSetLayout(m_Device->GetLogicalDevice(), &layoutInfo, nullptr, &m_GlobalTexturesDst));
+
+    SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, reinterpret_cast<uint64_t>(m_GlobalTexturesDst), "m_GlobalTexturesDst");
+
+    m_TextureSet = m_GlobalTexturesAllocator.allocate(m_Device->GetLogicalDevice(), m_GlobalTexturesDst, 1, nullptr);
+    SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_DESCRIPTOR_SET, reinterpret_cast<uint64_t>(m_TextureSet), "m_TextureSet");
 }
 
 vk::backend::impl::~impl()
@@ -547,40 +581,15 @@ void vk::backend::impl::createTextureDescriptorSets()
     assert(m_OpaqueProgram != nullptr);
 
     // ---------- textures ----------
-    const std::array<VkDescriptorSetLayout, 4> layouts{
-        m_OpaqueProgram->GetSetLayout(1),
+    const std::array<VkDescriptorSetLayout, 3> layouts{
         m_OpaqueProgram->GetSetLayout(3),
         m_OpaqueProgram->GetSetLayout(5),
         m_OpaqueProgram->GetSetLayout(6),
     };
     for (VkDescriptorSetLayout layout : layouts) assert(layout != VK_NULL_HANDLE);
 
-    VkDescriptorSetAllocateInfo texturesDescriptorSetAllocInfo{
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[0]};
-
-    VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &texturesDescriptorSetAllocInfo, &m_TextureDescriptorSet));
-
-    // TODO: keep a dedicated fallback sampled image per descriptor class (color/depth/shadow)
-    // instead of reusing a single placeholder texture everywhere.
-    VkImageView placeholderImageView = m_TextureMap[m_FallbackTextureIdx].GetImageView();
-    VkDescriptorImageInfo imageSamplerInfo{};
-    imageSamplerInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    imageSamplerInfo.imageView = placeholderImageView;
-    imageSamplerInfo.sampler = m_ImageSampler;
-
-    VkWriteDescriptorSet descriptorImageWrites{};
-    descriptorImageWrites.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    descriptorImageWrites.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    descriptorImageWrites.dstSet = m_TextureDescriptorSet;
-    descriptorImageWrites.dstBinding = 0;
-    descriptorImageWrites.dstArrayElement = 0;
-    descriptorImageWrites.descriptorCount = 1;
-    descriptorImageWrites.pImageInfo = &imageSamplerInfo;
-
-    vkUpdateDescriptorSets(m_Device->GetLogicalDevice(), 1, &descriptorImageWrites, 0, nullptr);
-
     VkDescriptorSetAllocateInfo pointLightsDescriptorSetAllocInfo{
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[1]};
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[0]};
 
     VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &pointLightsDescriptorSetAllocInfo, &m_PointLightsDescriptorSet));
 
@@ -601,12 +610,12 @@ void vk::backend::impl::createTextureDescriptorSets()
     vkUpdateDescriptorSets(m_Device->GetLogicalDevice(), 1, &pointLightDescriptorWrites, 0, nullptr);
 
     VkDescriptorSetAllocateInfo randomOffsetAllocateInfo{
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[2]};
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[1]};
     VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &randomOffsetAllocateInfo, &m_ShadowMapOffsetDescriptorSet));
     m_ShadowMapOffsetTexture.UpdateDescriptorSet(m_ShadowMapOffsetDescriptorSet);
 
     VkDescriptorSetAllocateInfo pointShadowAllocateInfo{
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[3]};
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layouts[2]};
     VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &pointShadowAllocateInfo, &m_PointLightShadowMapsDescriptorSet));
 
     std::vector<VkDescriptorImageInfo> imageInfos(m_MaxPointLights);
@@ -645,7 +654,7 @@ void vk::backend::impl::uploadTextures(Fleur::Graphics::SFLImageViewInfo* pInfo)
 
         createTexture(imageView, gpuTexture, format, aspect, mipMapLevel, imageView.layerCount);
 
-        updateTextureDescriptorSet(m_TextureDescriptorSet, imageView.ID, gpuTexture.GetImageView(), m_ImageSampler);
+        updateTextureDescriptorSet(m_TextureSet, imageView.ID, gpuTexture.GetImageView(), m_ImageSampler);
 
         if (imageView.ID == m_FloorTextureIdx && !m_FloorTextureWasLoaded && m_Floor)
         {
@@ -824,8 +833,7 @@ void vk::backend::impl::endResize(Fleur::SRect& rect)
 
     m_SwapchainImageLayouts.assign(m_Swapchain->GetSwapchainImageCount(), VK_IMAGE_LAYOUT_UNDEFINED);
     updateShadowMapDescriptorSets();
-    updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_Frames.front().m_DirectionalLightShadowMap.GetImageView(),
-                               m_ShadowMapSampler);
+    updateTextureDescriptorSet(m_TextureSet, kDebugShadowMapTextureSlot, m_Frames.front().m_DirectionalLightShadowMap.GetImageView(), m_ShadowMapSampler);
     m_Logger->info("EndResize");
 }
 
@@ -885,23 +893,30 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
         // modules and differ only in depthWriteEnable.
         m_OpaquePipeline = createOpaquePipeline(*program, m_MultisampledRenderTarget->GetSamplesCount());
         m_TransparentPipeline = createTransparentPipeline(*program, m_MultisampledRenderTarget->GetSamplesCount());
+        SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_OpaquePipeline->GetPipeline()), "m_OpaquePipeline");
+        SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_TransparentPipeline->GetPipeline()),
+                     "m_TransparentPipeline");
+
         m_OpaqueProgram = program;
         initializeOpaqueDescriptorSets();
     }
     else if (kind == EFLPassKind::Deferred)
     {
         m_GBufferPipeline = createGBufferPipeline(*program);
+        SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_GBufferPipeline->GetPipeline()), "m_GBufferPipeline");
         m_GBufferProgram = program;
 
         std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolSizes{{
             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3},  // diffuse + normal + specular per primitive
         }};
-        m_GBufferMaterialDescriptors.init(m_Device->GetLogicalDevice(), 1024, poolSizes);
+        m_GBufferMaterialDescriptors.init(m_Device->GetLogicalDevice(), 0, 1024, poolSizes);
         m_GBufferMaterialDescriptorsInitialized = true;
     }
     else if (kind == EFLPassKind::DeferredLighting)
     {
         m_DeferredLightingPipeline = createDeferredLightingPipeline(*program);
+        SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_DeferredLightingPipeline->GetPipeline()),
+                     "m_DeferredLightingPipeline");
         m_DeferredLightingProgram = program;
 
         const VkDescriptorSetLayout layout = m_DeferredLightingProgram->GetSetLayout(1);
@@ -1236,12 +1251,13 @@ void vk::backend::impl::ExecuteMainPass()
 
     auto& frame = GetCurrentFrame();
     const auto& shadowMap = frame.m_DirectionalLightShadowMap;
-    std::array<VkDescriptorSet, 7> descriptorSets{
-        frame.scene.m_SceneDataDescriptor,    m_TextureDescriptorSet,         frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
-        frame.scene.m_ShadowMapDescriptorSet, m_ShadowMapOffsetDescriptorSet, m_PointLightShadowMapsDescriptorSet};
+    std::array<VkDescriptorSet, 7> descriptorSets{frame.scene.m_SceneDataDescriptor,           m_TextureSet,
+                                                  frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
+                                                  frame.scene.m_ShadowMapDescriptorSet,        m_ShadowMapOffsetDescriptorSet,
+                                                  m_PointLightShadowMapsDescriptorSet};
 
     cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Opaque Pass");
-    updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
+    updateTextureDescriptorSet(m_TextureSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
     cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
 
     for (const auto& drawItem : m_OpaqueDrawItems)
@@ -1358,9 +1374,8 @@ void vk::backend::impl::initializeOpaqueDescriptorSets()
     }
 
     updateShadowMapDescriptorSets();
-    updateTextureDescriptorSet(m_TextureDescriptorSet, m_FallbackTextureIdx, m_TextureMap[m_FallbackTextureIdx].GetImageView(), m_ImageSampler);
-    updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, m_Frames.front().m_DirectionalLightShadowMap.GetImageView(),
-                               m_ShadowMapSampler);
+    updateTextureDescriptorSet(m_TextureSet, m_FallbackTextureIdx, m_TextureMap[m_FallbackTextureIdx].GetImageView(), m_ImageSampler);
+    updateTextureDescriptorSet(m_TextureSet, kDebugShadowMapTextureSlot, m_Frames.front().m_DirectionalLightShadowMap.GetImageView(), m_ShadowMapSampler);
 }
 
 bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frameData)
@@ -1834,11 +1849,12 @@ void vk::backend::impl::ExecuteTransparentPass()
     cmd.SetScissors(renderArea);
 
     const auto& shadowMap = frame.m_DirectionalLightShadowMap;
-    updateTextureDescriptorSet(m_TextureDescriptorSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
+    updateTextureDescriptorSet(m_TextureSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
 
-    std::array<VkDescriptorSet, 7> descriptorSets{
-        frame.scene.m_SceneDataDescriptor,    m_TextureDescriptorSet,         frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
-        frame.scene.m_ShadowMapDescriptorSet, m_ShadowMapOffsetDescriptorSet, m_PointLightShadowMapsDescriptorSet};
+    std::array<VkDescriptorSet, 7> descriptorSets{frame.scene.m_SceneDataDescriptor,           m_TextureSet,
+                                                  frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
+                                                  frame.scene.m_ShadowMapDescriptorSet,        m_ShadowMapOffsetDescriptorSet,
+                                                  m_PointLightShadowMapsDescriptorSet};
     cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
 
     for (const auto& drawItem : m_TransparentDrawItems)

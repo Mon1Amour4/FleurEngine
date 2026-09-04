@@ -149,7 +149,7 @@ void PointLightShadowMap::createDescriptorSet()
     std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolRatios{{
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
     }};
-    m_DescriptorAllocator.init(m_Device, 1, poolRatios);
+    m_DescriptorAllocator.init(m_Device, 0, 1, poolRatios);
     m_MatricesDescriptorSets.resize(m_TextureCount);
     for (uint32_t index = 0; index < m_TextureCount; ++index)
     {
