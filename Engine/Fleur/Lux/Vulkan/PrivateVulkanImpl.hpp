@@ -174,7 +174,6 @@ struct backend::impl
                        const FLInstanceItem* srcInstances, uint32_t instanceCount);
     void unregisterModel(AssetID id);
     void drawModel(AssetID id, const Fleur::Mat4& transform);
-    VkDescriptorSet GetGBufferMaterialDescriptorSet(PrimitiveDrawInfo& primitive, VkDescriptorSetLayout materialSetLayout, VkImageView fallbackImageView);
     void ClearFrameDrawItems();
 
     uint32_t m_CurrentFrame{0};
@@ -225,7 +224,6 @@ struct backend::impl
     void ExecuteShadowPass();
     void ExecuteDirectionalShadowSubpass();
     void ExecutePointLightShadowSubpass();
-    void ExecuteMainPass();
     void SubmitFrame();
 
     FVkShadowCascades m_ShadowCascades;

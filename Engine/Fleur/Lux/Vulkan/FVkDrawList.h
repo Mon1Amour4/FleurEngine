@@ -54,14 +54,6 @@ struct PrimitiveDrawInfo
 
     SGPUMaterial material;
 
-    // The material set is shared by every instance of this primitive.  Its
-    // image views are retained so a completed asynchronous texture load can
-    // refresh the descriptor exactly once.
-    VkDescriptorSet gBufferMaterialDescriptorSet{VK_NULL_HANDLE};
-    VkImageView gBufferDiffuseImageView{VK_NULL_HANDLE};
-    VkImageView gBufferNormalImageView{VK_NULL_HANDLE};
-    VkImageView gBufferSpecularImageView{VK_NULL_HANDLE};
-
     Fleur::Vec3 boundingBoxCenter{};
 
     void FromMaterial(const Fleur::Graphics::FLMaterial& mat)

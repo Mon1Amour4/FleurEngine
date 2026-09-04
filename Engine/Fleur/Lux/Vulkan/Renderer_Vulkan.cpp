@@ -1171,144 +1171,6 @@ void vk::backend::impl::ExecuteShadowPass()
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }
 
-void vk::backend::impl::ExecuteMainPass()
-{
-    auto& cmd = GetCurrentFrame().m_CommandBuffers;
-
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
-                          m_SwapchainImageLayouts[m_ImageIndex], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    m_SwapchainImageLayouts[m_ImageIndex] = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-    VkRect2D renderArea{
-        .offset = {0, 0},
-        .extent = {.width = m_Swapchain->GetSwapchainExtent().width, .height = m_Swapchain->GetSwapchainExtent().height},
-    };
-
-
-    FRenderingColorAttachmentDesc colorDesc{};
-    colorDesc.imageView = m_Swapchain->GetSwapchainImageView(m_ImageIndex);
-    colorDesc.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    colorDesc.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    colorDesc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    colorDesc.clearValue.color = {{1.0f, 1.0f, 1.0f, 1.0f}};
-
-    VkSampleCountFlagBits sampleCount = m_MultisampledRenderTarget->GetSamplesCount();
-
-    if (sampleCount > VK_SAMPLE_COUNT_1_BIT)
-    {
-        colorDesc.imageView = m_MultisampledRenderTarget->GetTexture()->GetImageView();
-        colorDesc.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-        colorDesc.resolveImageView = m_Swapchain->GetSwapchainImageView(m_ImageIndex);
-        colorDesc.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        colorDesc.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-    }
-
-    FRenderingDepthAttachmentDesc depthDesc{};
-    depthDesc.imageView = m_DepthRenderTarget.GetImageView();
-    depthDesc.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    depthDesc.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depthDesc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    depthDesc.clearValue.depthStencil = {.depth = 1.0f, .stencil = 0};
-
-    FBeginRenderingDesc renderingDesc{};
-    renderingDesc.renderArea = renderArea;
-    renderingDesc.colorAttachment = &colorDesc;
-    renderingDesc.depthAttachment = &depthDesc;
-    renderingDesc.layerCount = 1;
-    renderingDesc.viewMask = 0;
-
-    BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
-
-    if (m_Skybox)
-    {
-        m_Skybox->Record(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainExtent(), m_FrameData.camera);
-    }
-
-    if (m_Floor)
-    {
-        // m_Floor->Record(*cmd.GetCommandBuffer(), GetCurrentFrame().scene.m_SceneDataDescriptor, m_Swapchain->GetSwapchainExtent(), m_FrameData.camera);
-    }
-
-    cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
-    cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
-
-
-    cmd.BindPipeline(m_OpaquePipeline->GetPipeline());
-
-    VkViewport defaultViewport{.x = 0,
-                               .y = 0,
-                               .width = (float)m_Swapchain->GetSwapchainExtent().width,
-                               .height = (float)m_Swapchain->GetSwapchainExtent().height,
-                               .minDepth = 0,
-                               .maxDepth = 1.0f};
-    cmd.SetViewport(defaultViewport);
-
-    VkRect2D defaultScissors{
-        .offset = VkOffset2D{.x = 0, .y = 0},
-        .extent = m_Swapchain->GetSwapchainExtent(),
-    };
-    cmd.SetScissors(defaultScissors);
-
-    auto& frame = GetCurrentFrame();
-    const auto& shadowMap = frame.m_DirectionalLightShadowMap;
-    std::array<VkDescriptorSet, 7> descriptorSets{frame.scene.m_SceneDataDescriptor,           m_TextureSet,
-                                                  frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
-                                                  frame.scene.m_ShadowMapDescriptorSet,        m_ShadowMapOffsetDescriptorSet,
-                                                  m_PointLightShadowMapsDescriptorSet};
-
-    cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Opaque Pass");
-    updateTextureDescriptorSet(m_TextureSet, kDebugShadowMapTextureSlot, shadowMap.GetImageView(), m_ShadowMapSampler);
-    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
-
-    for (const auto& drawItem : m_OpaqueDrawItems)
-    {
-        const auto& primitive = m_Primitives[drawItem.primitiveIdx];
-        SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
-        pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
-        pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
-        pushConstants.pointLightCount = m_PointLights.size();
-        pushConstants.directionalShadowSampling = static_cast<float>(m_DirectionalLightSampling);
-        pushConstants.pointLightShadowSampling = static_cast<float>(m_PointLightSampling);
-        pushConstants.normalMappingEnabled = m_NormalMappingEnabled ? 1.0f : 0.0f;
-        cmd.PushConstant(m_OpaqueProgram->GetVkPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
-        cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
-    }
-
-    cmd.BindPipeline(m_TransparentPipeline->GetPipeline());
-    for (const auto& drawItem : m_TransparentDrawItems)
-    {
-        const auto& primitive = m_Primitives[drawItem.primitiveIdx];
-        SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
-        pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
-        pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
-        pushConstants.pointLightCount = m_PointLights.size();
-        pushConstants.directionalShadowSampling = static_cast<float>(m_DirectionalLightSampling);
-        pushConstants.pointLightShadowSampling = static_cast<float>(m_PointLightSampling);
-        pushConstants.normalMappingEnabled = m_NormalMappingEnabled ? 1.0f : 0.0f;
-        cmd.PushConstant(m_OpaqueProgram->GetVkPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
-        cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
-    }
-    cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
-
-    ClearFrameDrawItems();
-
-    cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Overlay Pass");
-    m_OverlayPass->Record(cmd, m_CurrentFrame);
-    m_OverlayPass->Clear();
-    cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
-
-    cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Debug Pass");
-    m_DebugDraw->RecordWorld(cmd, m_FrameData.camera, m_CurrentFrame);
-    cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
-    m_DebugDraw->Clear();
-
-    cmd.EndRendering();
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-    m_SwapchainImageLayouts[m_ImageIndex] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    cmd.End();
-}
-
 void vk::backend::impl::SubmitFrame()
 {
     auto& frame = GetCurrentFrame();
@@ -1612,59 +1474,11 @@ void vk::backend::impl::drawModel(AssetID id, const Fleur::Mat4& modelTransform)
     }
 }
 
-VkDescriptorSet vk::backend::impl::GetGBufferMaterialDescriptorSet(PrimitiveDrawInfo& primitive, VkDescriptorSetLayout materialSetLayout,
-                                                                   VkImageView fallbackImageView)
-{
-    // A material without a texture still has to own a valid descriptor: the G-buffer shader
-    // samples every binding unconditionally, so an absent texture resolves to the fallback
-    // rather than leaving the binding unwritten.
-    auto resolveView = [&](uint32_t assetId) -> VkImageView
-    {
-        if (assetId == NULL_MATERIAL_IDX)
-            return fallbackImageView;
-
-        const auto texture = m_TextureMap.find(assetId);
-        if (texture == m_TextureMap.end() || texture->second.GetImageView() == VK_NULL_HANDLE)
-            return fallbackImageView;
-
-        return texture->second.GetImageView();
-    };
-
-    if (primitive.gBufferMaterialDescriptorSet == VK_NULL_HANDLE)
-        primitive.gBufferMaterialDescriptorSet = m_GBufferMaterialDescriptors.allocate(m_Device->GetLogicalDevice(), materialSetLayout, 1);
-
-    vk::abstraction::DescriptorWriter materialWriter{};
-    bool needsUpdate = false;
-
-    // The retained view doubles as the "already written" record, so it is updated next to the
-    // write itself: once the views settle the set is never rewritten, which is what keeps
-    // vkUpdateDescriptorSets off a set still referenced by an in-flight command buffer.
-    auto writeIfChanged = [&](uint32_t binding, VkImageView view, VkImageView& cachedView)
-    {
-        if (view == cachedView)
-            return;
-
-        materialWriter.write_image(binding, view, m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-        cachedView = view;
-        needsUpdate = true;
-    };
-
-    writeIfChanged(0, resolveView(primitive.material.albedo), primitive.gBufferDiffuseImageView);
-    writeIfChanged(1, resolveView(primitive.material.normal), primitive.gBufferNormalImageView);
-    writeIfChanged(2, resolveView(primitive.material.specular), primitive.gBufferSpecularImageView);
-
-    if (needsUpdate)
-        materialWriter.update_set(m_Device->GetLogicalDevice(), primitive.gBufferMaterialDescriptorSet);
-
-    return primitive.gBufferMaterialDescriptorSet;
-}
-
 void vk::backend::impl::ClearFrameDrawItems()
 {
     m_OpaqueDrawItems.clear();
     m_TransparentDrawItems.clear();
 }
-
 
 void vk::backend::impl::ExecuteGBufferPass()
 {
@@ -1727,13 +1541,12 @@ void vk::backend::impl::ExecuteGBufferPass()
 
     // Update Scene data only once per frame
     cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneDataDescriptor, 0, 1);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &m_TextureSet, 1, 1);
     cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, 2, 1);
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
         auto& primitive = m_Primitives[drawItem.primitiveIdx];
-        VkDescriptorSet materialDescriptorSet = GetGBufferMaterialDescriptorSet(primitive, materialSetLayout, fallbackImageView);
-        cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &materialDescriptorSet, 1, 1);
 
         SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
         pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
