@@ -40,6 +40,7 @@ SET(PROJECT_HEADERS
     FVkFrame.h
     FVkInstance.h
     FVkShaderReflection.h
+    FVkDescriptorPolicy.h
     FVkShadowCascades.h
     FVkPipelineLayout.h
     DescriptorPoolAllocator.h

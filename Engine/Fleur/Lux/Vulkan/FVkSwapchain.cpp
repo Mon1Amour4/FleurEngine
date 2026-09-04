@@ -106,17 +106,6 @@ void FVkSwapchain::Recreate(VkSurfaceKHR surface, uint32_t graphicsQueueFamilyId
     CreateSwapchain(m_Device, m_PhysicalDevice, surface, {0, 0, m_SwapchainExtent.width, m_SwapchainExtent.height}, graphicsQueueFamilyIdx);
 }
 
-bool FVkSwapchain::SwapchainPresentationSupport(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface)
-{
-    uint32_t formatCount;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &formatCount, nullptr);
-
-    uint32_t presentModeCount;
-    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &presentModeCount, nullptr);
-
-    return (presentModeCount > 0 && formatCount > 0);
-}
-
 void FVkSwapchain::QuerySwapChainSupport(VkSurfaceKHR surface)
 {
     // Basic surface capabilities

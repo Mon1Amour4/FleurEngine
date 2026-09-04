@@ -46,10 +46,6 @@ struct FVkFrameSceneResources
 
     FVkBuffer m_SceneNodeTransformsStorageBuffer;
     VkDescriptorSet m_SceneNodeTransformsDescriptor{VK_NULL_HANDLE};
-
-    VkDescriptorSet m_positionDescriptor{VK_NULL_HANDLE};
-    VkDescriptorSet m_NormalDescriptor{VK_NULL_HANDLE};
-    VkDescriptorSet m_albedoDescriptor{VK_NULL_HANDLE};
 };
 
 // What a frame needs to build its own resources. Passed in rather than reached for, so the

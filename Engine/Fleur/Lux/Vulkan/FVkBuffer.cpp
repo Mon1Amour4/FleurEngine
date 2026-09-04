@@ -129,15 +129,6 @@ void FVkBuffer::moveFrom(FVkBuffer&& other) noexcept
     other.m_MemoryUsage = 0;
 }
 
-void FVkBuffer::CopyToAnother(VkBuffer* dstBuffer, VkDeviceSize size, VkCommandBuffer* cmdBuffer)
-{
-    VkBufferCopy copyRegion{};
-    copyRegion.srcOffset = 0;  // Optional
-    copyRegion.dstOffset = 0;  // Optional
-    copyRegion.size = size;
-    vkCmdCopyBuffer(*cmdBuffer, m_VkBuffer, *dstBuffer, 1, &copyRegion);
-}
-
 void FVkBuffer::MemCopy(const void* src, size_t size)
 {
     vkMapMemory(m_Device, m_Memory, 0, size, 0, &m_MappedMemory);

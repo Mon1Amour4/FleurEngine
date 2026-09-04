@@ -16,7 +16,7 @@
 
 namespace
 {
-constexpr uint32_t kDebugShadowMapTextureSlot = MAX_TEXTURES - 1;
+constexpr uint32_t kDebugShadowMapTextureSlot = FL_MAX_TEXTURES - 1;
 constexpr uint32_t kPointLightShadowFaceCount = 6;
 constexpr uint32_t kPointLightShadowMapResolution = 512;
 constexpr float kPointLightShadowNear = 0.1f;
@@ -117,8 +117,13 @@ void vk::backend::ConfigureDebugDraw(const SFLDebugDrawShaders& shaders)
 {
     if (!pImpl->m_DebugDraw->IsInitialized())
     {
+        // debugGeometry.frag declares the global textures array at set 0, and m_TextureSet is
+        // bound into it below — so its flags have to be the global ones, not the default rule.
+        vk::FVkDescriptorPolicy geometryPolicy;
+        geometryPolicy.SetBindingFlags(FL_SET_GLOBAL_TEXTURES, FL_BINDING_GLOBAL_TEXTURES, kGlobalTexturesBindingFlags);
+
         FVkShaderProgram* primitivesProgram = pImpl->getOrCreateShaderProgram(shaders.primitives);
-        FVkShaderProgram* geometryProgram = pImpl->getOrCreateShaderProgram(shaders.geometry);
+        FVkShaderProgram* geometryProgram = pImpl->getOrCreateShaderProgram(shaders.geometry, geometryPolicy);
 
         pImpl->m_DebugDraw->Create(pImpl->m_Device.get(), pImpl->m_Swapchain.get(), primitivesProgram, geometryProgram, pImpl->m_TextureSet,
                                    pImpl->m_MultisampledRenderTarget->GetSamplesCount(), pImpl->m_Device->GetDepthFormat(), pImpl->m_FramesInFlight);
@@ -126,7 +131,10 @@ void vk::backend::ConfigureDebugDraw(const SFLDebugDrawShaders& shaders)
 }
 void vk::backend::ConfigureOverlay(SFLShaderStages shaderStages)
 {
-    FVkShaderProgram* overlayProgram = pImpl->getOrCreateShaderProgram(shaderStages);
+    vk::FVkDescriptorPolicy overlayPolicy;
+    overlayPolicy.SetBindingFlags(FL_SET_GLOBAL_TEXTURES, FL_BINDING_GLOBAL_TEXTURES, kGlobalTexturesBindingFlags);
+
+    FVkShaderProgram* overlayProgram = pImpl->getOrCreateShaderProgram(shaderStages, overlayPolicy);
 
     if (!pImpl->m_OverlayPass->IsInitialized())
         return;
@@ -314,7 +322,9 @@ vk::backend::impl::impl(bool enableValidation,
     layoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     layoutBinding.pImmutableSamplers = nullptr;
 
-    VkDescriptorBindingFlags bindingFlags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+    // Same constant the pass policy uses: this layout and the reflected one have to be
+    // identically defined, binding flags included.
+    VkDescriptorBindingFlags bindingFlags = kGlobalTexturesBindingFlags;
 
     VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo{};
     bindingFlagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
@@ -346,8 +356,6 @@ vk::backend::impl::~impl()
     // 1. Synchronization objects
     for (FVkFrame& frame : m_Frames) frame.Destroy(m_Device->GetLogicalDevice());
     destroyRenderFinishedSemaphores();
-
-    m_GBufferMaterialDescriptors.destroy_pools(m_Device->GetLogicalDevice());
 
     // 2. CommandBuffer & CommandPool
     // 3. DescriptorSet & DescriptorPool & Descriptor set layout
@@ -415,7 +423,7 @@ Fleur::Graphics::SFLShaderBytecode vk::backend::impl::shaderInfo(std::string_vie
 }
 
 
-FVkShaderProgram* vk::backend::impl::getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages)
+FVkShaderProgram* vk::backend::impl::getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages, const vk::FVkDescriptorPolicy& policy)
 {
     assert(!stages.vertex.empty());
     assert(!stages.fragment.empty());
@@ -431,7 +439,17 @@ FVkShaderProgram* vk::backend::impl::getOrCreateShaderProgram(const Fleur::Graph
 
     auto [it, inserted] = m_ShaderPrograms.try_emplace(std::move(key));
     if (it->second.IsInitialized())
+    {
+        // The layout is already built, so the flags asked for here would be ignored. Better
+        // to say so than to hand back a layout whose flags are not the ones the caller
+        // asked for — that surfaces later as a pool/layout mismatch with no trace back here.
+        if (!(it->second.GetDescriptorPolicy() == policy))
+        {
+            FL_CORE_ERROR("[Vulkan] Shader program '{}' already exists with a different descriptor policy. Split the shaders or share the policy.", it->first);
+            return nullptr;
+        }
         return &it->second;
+    }
 
     const auto vertex = shaderInfo(stages.vertex);
     const auto fragment = shaderInfo(stages.fragment);
@@ -444,7 +462,7 @@ FVkShaderProgram* vk::backend::impl::getOrCreateShaderProgram(const Fleur::Graph
                                                 .pFragmentData = fragment.shaderCode,
                                                 .fragmentSize = fragment.sizeBytes};
 
-    if (!it->second.Init(m_Device->GetLogicalDevice(), shaderCreateInfo, m_Device->GetDescriptorCapabilities()))
+    if (!it->second.Init(m_Device->GetLogicalDevice(), shaderCreateInfo, m_Device->GetDescriptorCapabilities(), policy))
     {
         // A program that failed reflection must not stay in the map: the next caller would
         // find it, take it for ready, and build pipelines against an empty layout.
@@ -563,13 +581,22 @@ void vk::backend::impl::createTextureDescriptorPool()
 {
     std::array<VkDescriptorPoolSize, 2> poolSizes{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[0].descriptorCount = MAX_TEXTURES + m_MaxPointLights + 6;
+    poolSizes[0].descriptorCount = FL_MAX_TEXTURES + m_MaxPointLights + 6;
 
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     poolSizes[1].descriptorCount = 1;
 
+    // Sets 3, 5 and 6 of the opaque program are allocated from this pool, so its flags are
+    // whatever their layouts ended up with. Repeating the flag by hand here is what goes
+    // stale the moment the pass changes its policy.
+    assert(m_OpaqueProgram != nullptr);
+    const VkDescriptorPoolCreateFlags poolFlags =
+        m_OpaqueProgram->GetPoolCreateFlags(3) | m_OpaqueProgram->GetPoolCreateFlags(5) | m_OpaqueProgram->GetPoolCreateFlags(6);
+
+    m_DescriptorPoolFlags = poolFlags;
+
     VkDescriptorPoolCreateInfo poolInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-                                        .flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT,
+                                        .flags = poolFlags,
                                         .maxSets = 6,
                                         .poolSizeCount = poolSizes.size(),
                                         .pPoolSizes = poolSizes.data()};
@@ -582,9 +609,9 @@ void vk::backend::impl::createTextureDescriptorSets()
 
     // ---------- textures ----------
     const std::array<VkDescriptorSetLayout, 3> layouts{
-        m_OpaqueProgram->GetSetLayout(3),
-        m_OpaqueProgram->GetSetLayout(5),
-        m_OpaqueProgram->GetSetLayout(6),
+        m_OpaqueProgram->GetSetLayout(FL_SET_POINT_LIGHTS),
+        m_OpaqueProgram->GetSetLayout(FL_SET_SHADOW_OFFSET),
+        m_OpaqueProgram->GetSetLayout(FL_SET_POINT_LIGHT_SHADOWS),
     };
     for (VkDescriptorSetLayout layout : layouts) assert(layout != VK_NULL_HANDLE);
 
@@ -882,7 +909,21 @@ void vk::backend::impl::setFloor(AssetID texture, float height)
 
 void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStages)
 {
-    FVkShaderProgram* program = getOrCreateShaderProgram(shaderStages);
+    // Reflection reports set=1 binding=0 as 4096 combined image samplers; whether those
+    // descriptors are rewritten while the set is bound is this pass's decision, so the
+    // flags are picked here and the layout is built with them.
+    vk::FVkDescriptorPolicy policy;
+    switch (kind)
+    {
+    case EFLPassKind::Opaque:
+    case EFLPassKind::Deferred:
+        policy.SetBindingFlags(FL_SET_GLOBAL_TEXTURES, FL_BINDING_GLOBAL_TEXTURES, kGlobalTexturesBindingFlags);
+        break;
+    default:
+        break;  // the default rule: arrays get update-after-bind, everything else nothing
+    }
+
+    FVkShaderProgram* program = getOrCreateShaderProgram(shaderStages, policy);
     if (!program)
         return;
 
@@ -905,12 +946,6 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
         m_GBufferPipeline = createGBufferPipeline(*program);
         SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_GBufferPipeline->GetPipeline()), "m_GBufferPipeline");
         m_GBufferProgram = program;
-
-        std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolSizes{{
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3},  // diffuse + normal + specular per primitive
-        }};
-        m_GBufferMaterialDescriptors.init(m_Device->GetLogicalDevice(), 0, 1024, poolSizes);
-        m_GBufferMaterialDescriptorsInitialized = true;
     }
     else if (kind == EFLPassKind::DeferredLighting)
     {
@@ -919,7 +954,12 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
                      "m_DeferredLightingPipeline");
         m_DeferredLightingProgram = program;
 
-        const VkDescriptorSetLayout layout = m_DeferredLightingProgram->GetSetLayout(1);
+        // m_DescriptorPool was created back in the opaque pass, from the flags of the opaque
+        // program's sets. This set has to fit into it.
+        assert((m_DeferredLightingProgram->GetPoolCreateFlags(1) & ~m_DescriptorPoolFlags) == 0 &&
+               "deferred lighting set 1 needs a pool flag the shared texture pool was not created with");
+
+        const VkDescriptorSetLayout layout = m_DeferredLightingProgram->GetSetLayout(FL_SET_PASS_LOCAL);
         VkDescriptorSetAllocateInfo allocInfo{
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = m_DescriptorPool, .descriptorSetCount = 1, .pSetLayouts = &layout};
         VK_CHECK(vkAllocateDescriptorSets(m_Device->GetLogicalDevice(), &allocInfo, &m_GBufferLightingDescriptorSet));
@@ -971,7 +1011,7 @@ void vk::backend::impl::createShadowPass(EFLShadowPassKind kind, SFLShaderStages
         for (FVkFrame& frame : m_Frames)
         {
             frame.scene.m_DirectionalShadowMatricesDescriptor =
-                frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_ShadowProgram->GetSetLayout(1), 1);
+                frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_ShadowProgram->GetSetLayout(FL_SET_PASS_LOCAL), 1);
 
             vk::abstraction::DescriptorWriter matricesWriter{};
             matricesWriter.write_buffer(0, frame.scene.m_DirectionalShadowMatricesBuffer.GetBuffer(), sizeof(DirectionalShadowMatrices), 0,
@@ -1083,11 +1123,10 @@ void vk::backend::impl::ExecuteDirectionalShadowSubpass()
         matrices.cascadeSplits[i / 4][i % 4] = m_FrameData.camera.nearPlane + m_ShadowCascades.GetSplit(i) * cameraDepthRange;
     frame.scene.m_DirectionalShadowMatricesBuffer.MemCopy(&matrices, sizeof(matrices));
 
-    std::array<VkDescriptorSet, 2> shadowDescriptorSets{
-        frame.scene.m_SceneNodeTransformsDescriptor,
-        frame.scene.m_DirectionalShadowMatricesDescriptor,
-    };
-    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), shadowDescriptorSets.data(), 0, shadowDescriptorSets.size());
+    // Two binds rather than one array: the sets this pass uses are not adjacent any more —
+    // transforms are shared (set 2), the light matrices are its own (set 7).
+    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, FL_SET_NODE_TRANSFORMS, 1);
+    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), &frame.scene.m_DirectionalShadowMatricesDescriptor, FL_SET_PASS_LOCAL, 1);
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
@@ -1135,7 +1174,7 @@ void vk::backend::impl::ExecutePointLightShadowSubpass()
 
         cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
         cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
-        cmd.BindDescriptorSets(m_PointLightShadowMaps.GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, 0, 1);
+        cmd.BindDescriptorSets(m_PointLightShadowMaps.GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, FL_SET_NODE_TRANSFORMS, 1);
 
         for (const auto& drawItem : m_OpaqueDrawItems)
         {
@@ -1220,9 +1259,11 @@ void vk::backend::impl::initializeOpaqueDescriptorSets()
 
     for (FVkFrame& frame : m_Frames)
     {
-        frame.scene.m_SceneNodeTransformsDescriptor = frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(2), 1);
-        frame.scene.m_SceneDataDescriptor = frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(0), 1);
-        frame.scene.m_ShadowMapDescriptorSet = frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(4), 1);
+        frame.scene.m_SceneNodeTransformsDescriptor =
+            frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(FL_SET_NODE_TRANSFORMS), 1);
+        frame.scene.m_SceneDataDescriptor = frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(FL_SET_SCENE), 1);
+        frame.scene.m_ShadowMapDescriptorSet =
+            frame.frameDescriptors.allocate(m_Device->GetLogicalDevice(), m_OpaqueProgram->GetSetLayout(FL_SET_DIRECTIONAL_SHADOW), 1);
 
         vk::abstraction::DescriptorWriter ssboWriter{};
         ssboWriter.write_buffer(0, frame.scene.m_SceneNodeTransformsStorageBuffer.GetBuffer(), sizeof(Fleur::Graphics::SFLSSBODescriptorBuffer), 0,
@@ -1537,12 +1578,11 @@ void vk::backend::impl::ExecuteGBufferPass()
     cmd.SetScissors(defaultScissors);
 
     const VkImageView fallbackImageView = m_TextureMap[m_FallbackTextureIdx].GetImageView();
-    const VkDescriptorSetLayout materialSetLayout = m_GBufferProgram->GetSetLayout(1);
 
     // Update Scene data only once per frame
-    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneDataDescriptor, 0, 1);
-    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &m_TextureSet, 1, 1);
-    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, 2, 1);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneDataDescriptor, FL_SET_SCENE, 1);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &m_TextureSet, FL_SET_GLOBAL_TEXTURES, 1);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, FL_SET_NODE_TRANSFORMS, 1);
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
@@ -1551,6 +1591,9 @@ void vk::backend::impl::ExecuteGBufferPass()
         SFLDrawPushConstants pushConstants = MakeDrawPushConstants(primitive);
         pushConstants.nodeTransformStart = drawItem.nodeTransformsStartIdx;
         pushConstants.modelTransformIndex = drawItem.modelTransformIdx;
+        // The G-buffer pass builds the world normal now, so it needs the same toggle the
+        // forward pass reads — left at zero it silently wrote geometric normals only.
+        pushConstants.normalMappingEnabled = m_NormalMappingEnabled ? 1.0f : 0.0f;
         cmd.PushConstant(m_GBufferProgram->GetVkPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants);
         cmd.DrawIndexed(primitive.indexCount, primitive.indexOffset, primitive.vertexOffset, drawItem.instanceCount, 0);
     }
@@ -1597,9 +1640,15 @@ void vk::backend::impl::ExecuteLightingPass()
     cmd.SetViewport(viewport);
     cmd.SetScissors(renderArea);
 
-    std::array<VkDescriptorSet, 5> descriptorSets{frame.scene.m_SceneDataDescriptor, m_GBufferLightingDescriptorSet, m_PointLightsDescriptorSet,
-                                                  frame.scene.m_ShadowMapDescriptorSet, m_PointLightShadowMapsDescriptorSet};
-    cmd.BindDescriptorSets(m_DeferredLightingProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
+    // Sets 3, 4 (point lights, directional shadow) are adjacent; scene and the pass's own
+    // G-buffer inputs are not, so they go in their own calls.
+    const VkPipelineLayout lightingLayout = m_DeferredLightingProgram->GetVkPipelineLayout();
+    std::array<VkDescriptorSet, 2> lightSets{m_PointLightsDescriptorSet, frame.scene.m_ShadowMapDescriptorSet};
+
+    cmd.BindDescriptorSets(lightingLayout, &frame.scene.m_SceneDataDescriptor, FL_SET_SCENE, 1);
+    cmd.BindDescriptorSets(lightingLayout, lightSets.data(), FL_SET_POINT_LIGHTS, lightSets.size());
+    cmd.BindDescriptorSets(lightingLayout, &m_PointLightShadowMapsDescriptorSet, FL_SET_POINT_LIGHT_SHADOWS, 1);
+    cmd.BindDescriptorSets(lightingLayout, &m_GBufferLightingDescriptorSet, FL_SET_PASS_LOCAL, 1);
     cmd.Draw(3);
     cmd.EndRendering();
 

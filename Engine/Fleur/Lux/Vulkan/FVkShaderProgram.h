@@ -2,10 +2,12 @@
 
 #include <vulkan/vulkan.h>
 
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "FVkDescriptorPolicy.h"
 #include "FVkDevice.h"
 #include "FVkPipeline.h"
 #include "FVkPipelineLayout.h"
@@ -41,10 +43,12 @@ public:
     FVkShaderProgram(FVkShaderProgram&&) = delete;
     FVkShaderProgram& operator=(FVkShaderProgram&&) = delete;
 
-    // Creates every module, reflects them, and builds the layout. On failure the program is
-    // left empty and false is returned — the caller is expected to drop it rather than keep a
-    // half-built one.
-    bool Init(VkDevice device, const vk::ShaderCreateInfo& shaderInfo, const FVkDescriptorCapabilities& capabilities);
+    // Creates every module, reflects them, and builds the layout. `policy` supplies the
+    // descriptor binding flags the layout is built with — see FVkDescriptorPolicy. On
+    // failure the program is left empty and false is returned — the caller is expected to
+    // drop it rather than keep a half-built one.
+    bool Init(VkDevice device, const vk::ShaderCreateInfo& shaderInfo, const FVkDescriptorCapabilities& capabilities,
+              const vk::FVkDescriptorPolicy& policy = {});
 
     bool IsInitialized() const
     {
@@ -74,6 +78,29 @@ public:
         return m_Reflection;
     }
 
+    // The policy the layout was built with. A second caller asking for the same modules
+    // gets this program, layout included, so it has to check that it wanted the same flags.
+    const vk::FVkDescriptorPolicy& GetDescriptorPolicy() const
+    {
+        return m_Policy;
+    }
+
+    // Flags of the built layout, for whoever creates the pool the set is allocated from.
+    VkDescriptorPoolCreateFlags GetPoolCreateFlags(uint32_t set) const
+    {
+        return m_Layout.GetPoolCreateFlags(set);
+    }
+
+    VkDescriptorSetLayoutCreateFlags GetSetLayoutFlags(uint32_t set) const
+    {
+        return m_Layout.GetSetLayoutFlags(set);
+    }
+
+    std::span<const VkDescriptorBindingFlags> GetBindingFlags(uint32_t set) const
+    {
+        return m_Layout.GetBindingFlags(set);
+    }
+
 private:
     // Creates the module and reflects it, appending to m_Stages. Vertex input and descriptor
     // bindings are accumulated as a side effect.
@@ -98,6 +125,7 @@ private:
 
     std::vector<VkPushConstantRange> m_PushConstants;
     vk::FVkShaderReflection m_Reflection;
+    vk::FVkDescriptorPolicy m_Policy;
 
     // Declaration order is destruction order reversed: pipelines go first, then the layout
     // they were built against. Do not reorder.

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "../shared/constants.h"
 #include "DescriptorPoolAllocator.h"
 #include "FVkBuffer.h"
 #include "FVkCommand.h"
@@ -55,10 +56,6 @@ public:
     VkPipelineLayout GetPipelineLayout() const
     {
         return m_Pipeline != nullptr ? m_Pipeline->GetPipelineLayout() : VK_NULL_HANDLE;
-    }
-    VkImageView GetArrayImageView(uint32_t index) const
-    {
-        return m_ArrayImageViews.at(index);
     }
     VkImageView GetCubeImageView(uint32_t index) const
     {

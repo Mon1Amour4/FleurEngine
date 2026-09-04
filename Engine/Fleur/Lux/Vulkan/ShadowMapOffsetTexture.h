@@ -24,7 +24,6 @@ public:
     const std::vector<float>& GetData() const { return m_Data; }
     VkExtent2D GetExtent() const { return m_Extent; }
     VkExtent3D GetTextureExtent() const { return m_TextureExtent; }
-    uint32_t GetFilterSize() const { return m_FilterSize; }
     VkImageView GetImageView() const { return m_Texture.GetImageView(); }
     void UpdateDescriptorSet(VkDescriptorSet descriptorSet) const;
 

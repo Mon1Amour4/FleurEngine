@@ -148,7 +148,8 @@ void FVkShaderProgram::destroyModules()
     m_StageInfos.clear();
 }
 
-bool FVkShaderProgram::Init(VkDevice device, const vk::ShaderCreateInfo& shaderInfo, const FVkDescriptorCapabilities& capabilities)
+bool FVkShaderProgram::Init(VkDevice device, const vk::ShaderCreateInfo& shaderInfo, const FVkDescriptorCapabilities& capabilities,
+                            const vk::FVkDescriptorPolicy& policy)
 {
     if (IsInitialized())
         return true;
@@ -157,6 +158,7 @@ bool FVkShaderProgram::Init(VkDevice device, const vk::ShaderCreateInfo& shaderI
     assert(shaderInfo.pFragmentData);
 
     m_Device = device;
+    m_Policy = policy;
 
     m_Stages.reserve(3);  // vertex, optional geometry, fragment
 
@@ -193,7 +195,7 @@ bool FVkShaderProgram::Init(VkDevice device, const vk::ShaderCreateInfo& shaderI
 
         // Inside the try on purpose: the layout throws on a descriptor type this backend
         // cannot map, and a program that failed there must not keep its modules.
-        m_Layout.Init(m_Device, m_Reflection, capabilities);
+        m_Layout.Init(m_Device, m_Reflection, capabilities, m_Policy);
     }
     catch (...)
     {

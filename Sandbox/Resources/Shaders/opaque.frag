@@ -15,28 +15,28 @@ layout(location = 1) in vec3 worldSpaceNormal;
 layout(location = 2) in vec3 worldSpacePosition;
 layout(location = 3) in vec3 toEye;
 layout(location = 4) in vec4 worldSpaceTangent;
-layout(set = 0, binding = 0) uniform SceneData
+layout(set = FL_SET_SCENE, binding = 0) uniform SceneData
 {
     SFLSceneDataUBO scene;
 };
 
 layout(location = 0) out vec4 outColor;
 
-layout(set = 1, binding = 0) uniform sampler2D texSampler[FL_MAX_TEXTURES];
-layout(set = 4, binding = 0) uniform sampler2DArray shadowMapSampler;
-layout(std140, set = 4, binding = 1) uniform DirectionalShadowMatrices
+layout(set = FL_SET_GLOBAL_TEXTURES, binding = FL_BINDING_GLOBAL_TEXTURES) uniform sampler2D textures[FL_MAX_TEXTURES];
+layout(set = FL_SET_DIRECTIONAL_SHADOW, binding = 0) uniform sampler2DArray shadowMapSampler;
+layout(std140, set = FL_SET_DIRECTIONAL_SHADOW, binding = 1) uniform DirectionalShadowMatrices
 {
     mat4 lightSpaceMatrices[FL_MAX_CASCADE_COUNT];
     uint cascadeCount;
     vec4 cascadeSplits[FL_CASCADE_SPLIT_VEC4S];
 } shadow;
-layout(set = 5, binding = 0) uniform sampler3D shadowMapOffsetTexture;
-layout(std430, set = 3, binding = 0) readonly buffer PointLightBuff
+layout(set = FL_SET_SHADOW_OFFSET, binding = 0) uniform sampler3D shadowMapOffsetTexture;
+layout(std430, set = FL_SET_POINT_LIGHTS, binding = 0) readonly buffer PointLightBuff
 {
     SFLPointLight lights[FL_MAX_POINT_LIGHTS];
 } pointLights;
 
-layout(set = 6, binding = 0) uniform samplerCube pointLightShadowMaps[FL_MAX_POINT_LIGHTS];
+layout(set = FL_SET_POINT_LIGHT_SHADOWS, binding = 0) uniform samplerCube pointLightShadowMaps[FL_MAX_POINT_LIGHTS];
 
 const uint LIGHT_SAMPLING_DEFAULT = uint(FL_LIGHT_SAMPLING_DEFAULT);
 const uint LIGHT_SAMPLING_PCF_3X3 = uint(FL_LIGHT_SAMPLING_PCF_3X3);
@@ -60,7 +60,7 @@ void main()
     // TEMP_DEBUG_NORMAL_MAP_SPECULAR: wider highlight for normal-map inspection.
     float shininess = 64;
 
-    vec4 albedo = texture(texSampler[draw.albedoTextureIndex], texCoord) * draw.baseColorFactor;
+    vec4 albedo = texture(textures[draw.albedoTextureIndex], texCoord) * draw.baseColorFactor;
     if (albedo.a < draw.alphaCutoff)
     {
         discard;
@@ -73,7 +73,7 @@ void main()
     // Keep the sentinel out of the nonuniform sampler array indexing operation.
     if (draw.normalMappingEnabled > 0.5 && draw.normalTextureIndex != 0xffffffffu)
     {
-        vec3 tangentNormal = texture(texSampler[draw.normalTextureIndex], texCoord).rgb;
+        vec3 tangentNormal = texture(textures[draw.normalTextureIndex], texCoord).rgb;
         tangentNormal = normalize(tangentNormal * 2.0 - 1.0);
 
         vec3 N = geometricNormal;

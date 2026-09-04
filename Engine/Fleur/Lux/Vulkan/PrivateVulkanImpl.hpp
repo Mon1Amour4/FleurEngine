@@ -81,6 +81,15 @@ constexpr uint32_t kCubemapLayersCount = FL_CUBEMAP_FACES;
 constexpr uint32_t MAX_TEXTURES = FL_MAX_TEXTURES;
 constexpr uint32_t POINT_LIGHTS_CAPACITY = FL_MAX_POINT_LIGHTS;
 
+// Binding flags of the global textures array. Two layouts describe it: the one reflected
+// into every pipeline layout, and the hand-written m_GlobalTexturesDst the set is actually
+// allocated from. Binding flags are part of layout compatibility, so the two must agree
+// exactly or vkCmdBindDescriptorSets rejects the set — hence one constant, read by both.
+// The set index itself lives in shared/constants.h, since the shaders need it too.
+constexpr VkDescriptorBindingFlags kGlobalTexturesBindingFlags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
+                                                                | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
+                                                                | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+
 #pragma endregion
 
 namespace vk
@@ -126,7 +135,12 @@ struct backend::impl
     // Returns the program for this set of stages, building modules and layout on first
     // request. Null if reflection failed. The key is derived from the stage file names, so
     // two call sites naming the same modules get the same program.
-    FVkShaderProgram* getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages);
+    //
+    // `policy` is the descriptor binding flags the layout is built with, and it only takes
+    // effect on the call that builds the program: a later call naming the same modules gets
+    // the layout that already exists. Asking for a different policy there is an error, not
+    // a rebuild.
+    FVkShaderProgram* getOrCreateShaderProgram(const Fleur::Graphics::SFLShaderStages& stages, const vk::FVkDescriptorPolicy& policy = {});
 
     PointLightShadowMap m_PointLightShadowMaps;
     VkDescriptorSet m_PointLightsDescriptorSet{VK_NULL_HANDLE};
@@ -141,8 +155,6 @@ struct backend::impl
     FVkShaderProgram* m_ShadowProgram{nullptr};
     FVkShaderProgram* m_GBufferProgram{nullptr};
     FVkShaderProgram* m_DeferredLightingProgram{nullptr};
-    vk::abstraction::DescriptorAllocator m_GBufferMaterialDescriptors;
-    bool m_GBufferMaterialDescriptorsInitialized{false};
     FVkFrame& GetCurrentFrame()
     {
         return m_Frames[m_CurrentFrame];
@@ -157,7 +169,6 @@ struct backend::impl
     std::vector<Fleur::Mat4> m_InstanceNodeTransforms;
 
     std::unique_ptr<FVkBuffer> m_PointLightsBuffer;
-    // VkDescriptorSet m_PointLightDescriptorSet;
     uint32_t m_MaxPointLights{0};
 
     std::vector<InstancesBatch> m_Batches;
@@ -234,6 +245,8 @@ struct backend::impl
     VkDescriptorSet m_TextureSet{VK_NULL_HANDLE};
 
     VkDescriptorPool m_DescriptorPool{VK_NULL_HANDLE};
+    // Kept so a later pass can check its set layout fits the pool this one created.
+    VkDescriptorPoolCreateFlags m_DescriptorPoolFlags{0};
 
     void initializeOpaqueDescriptorSets();
 

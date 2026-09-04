@@ -3,11 +3,11 @@
 #include "shared/constants.h"
 #include "shared/types.h"
 
-layout(set = 0, binding = 0) uniform SceneData {
+layout(set = FL_SET_SCENE, binding = 0) uniform SceneData {
     SFLSceneDataUBO scene;
 };
 
-layout(std430, set = 2, binding = 0) readonly buffer TransformBuffer
+layout(std430, set = FL_SET_NODE_TRANSFORMS, binding = 0) readonly buffer TransformBuffer
 {
     mat4 transforms[FL_MAX_NODE_TRANSFORMS];
 } transformBuffer;

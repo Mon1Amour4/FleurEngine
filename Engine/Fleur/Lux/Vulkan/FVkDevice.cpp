@@ -127,6 +127,9 @@ VkDevice FVkDevice::CreateLogicalDevice(std::vector<const char*>& deivceExtensio
     m_DescriptorCapabilities.storageImageUpdateAfterBind = indexing.descriptorBindingStorageImageUpdateAfterBind == VK_TRUE;
     m_DescriptorCapabilities.uniformTexelBufferUpdateAfterBind = indexing.descriptorBindingUniformTexelBufferUpdateAfterBind == VK_TRUE;
     m_DescriptorCapabilities.storageTexelBufferUpdateAfterBind = indexing.descriptorBindingStorageTexelBufferUpdateAfterBind == VK_TRUE;
+    m_DescriptorCapabilities.partiallyBound = indexing.descriptorBindingPartiallyBound == VK_TRUE;
+    m_DescriptorCapabilities.updateUnusedWhilePending = indexing.descriptorBindingUpdateUnusedWhilePending == VK_TRUE;
+    m_DescriptorCapabilities.variableDescriptorCount = indexing.descriptorBindingVariableDescriptorCount == VK_TRUE;
 
     FL_CORE_INFO("[Vulkan] maxBoundDescriptorSets = {} (the spec guarantees only 4)", m_DescriptorCapabilities.maxBoundDescriptorSets);
 

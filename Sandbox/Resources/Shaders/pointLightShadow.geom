@@ -5,7 +5,7 @@
 layout(triangles) in;
 layout(triangle_strip, max_vertices = 18) out;
 
-layout(set = 1, binding = 0) uniform ShadowMatrices
+layout(set = FL_SET_PASS_LOCAL, binding = 0) uniform ShadowMatrices
 {
     mat4 viewProjection[FL_CUBEMAP_FACES];
 } lightMatrices;

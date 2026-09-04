@@ -39,11 +39,6 @@ public:
         return m_Surface;
     }
 
-    bool ValidationEnabled() const
-    {
-        return m_ValidationsEnabled;
-    }
-
 private:
     void createInstance(const std::vector<const char*>& instanceExtensions, const std::vector<const char*>& validationLayers);
     void setupDebugMessenger();

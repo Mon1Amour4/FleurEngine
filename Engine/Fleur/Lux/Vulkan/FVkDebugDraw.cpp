@@ -251,7 +251,7 @@ void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFL
         m_GeometryBuffers[frameIndex].MemCopy(geometry.data(), geometry.size() * sizeof(GeometryVertex));
         cmd.BindPipeline(m_QuadPipeline->GetPipeline());
         cmd.BindVertexBuffer(&m_GeometryBuffers[frameIndex].GetBuffer());
-        cmd.BindDescriptorSets(m_QuadPipeline->GetPipelineLayout(), &m_GeometryTexturesDescriptorSet, 0, 1);
+        cmd.BindDescriptorSets(m_QuadPipeline->GetPipelineLayout(), &m_GeometryTexturesDescriptorSet, FL_SET_GLOBAL_TEXTURES, 1);
         for (const auto& drawInfo : drawInfos)
         {
             const auto& material = m_GeometryMaterials[drawInfo.materialIdx];

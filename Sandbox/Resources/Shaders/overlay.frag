@@ -7,8 +7,8 @@ layout(location = 0) in vec2 uv;
 
 layout(location = 0) out vec4 outColor;
 
-layout(set = 0, binding = 0) uniform sampler2D texSampler[FL_MAX_TEXTURES];
-layout(set = 1, binding = 0) uniform sampler2DArray shadowMapSampler;
+layout(set = FL_SET_GLOBAL_TEXTURES, binding = FL_BINDING_GLOBAL_TEXTURES) uniform sampler2D texSampler[FL_MAX_TEXTURES];
+layout(set = FL_SET_DIRECTIONAL_SHADOW, binding = 0) uniform sampler2DArray shadowMapSampler;
 
 layout(push_constant) uniform PushConsts
 {

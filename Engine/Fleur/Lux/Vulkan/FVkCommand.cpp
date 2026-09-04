@@ -85,11 +85,6 @@ void FVkCommandBuffer::BindPipeline(VkPipeline pipeline)
     vkCmdBindPipeline(m_CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 }
 
-void FVkCommandBuffer::ExecuteSecondaryCommandBuffer(VkCommandBuffer secondary)
-{
-    vkCmdExecuteCommands(m_CommandBuffer, 1, &secondary);
-}
-
 void FVkCommandBuffer::SetViewport(VkViewport viewport)
 {
     vkCmdSetViewport(m_CommandBuffer, 0, 1, &viewport);

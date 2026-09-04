@@ -7,23 +7,25 @@
 layout(location = 0) in vec2 texCoords;
 layout(location = 0) out vec4 finalColor;
 
-layout(set = 0, binding = 0) uniform SceneData
+layout(set = FL_SET_SCENE, binding = 0) uniform SceneData
 {
     SFLSceneDataUBO scene;
 };
 
-layout(set = 1, binding = 0) uniform sampler2D gPosition;
-layout(set = 1, binding = 1) uniform sampler2D gNormal;
-layout(set = 1, binding = 2) uniform sampler2D gAlbedoSpec;
+// Read by this pass only, so they live in the pass-local set. Binding order matches the
+// writes in updateGBufferLightingDescriptorSet.
+layout(set = FL_SET_PASS_LOCAL, binding = 0) uniform sampler2D gPosition;
+layout(set = FL_SET_PASS_LOCAL, binding = 1) uniform sampler2D gNormal;
+layout(set = FL_SET_PASS_LOCAL, binding = 2) uniform sampler2D gAlbedoSpec;
 
 const int maxPointLights = FL_MAX_POINT_LIGHTS;
 const int shadowedPointLights = maxPointLights;
 
 struct PointLight { vec3 pos; float radius; vec3 color; float intensity; };
-layout(std430, set = 2, binding = 0) readonly buffer PointLightBuff { SFLPointLight lights[maxPointLights]; } pointLights;
-layout(set = 3, binding = 0) uniform sampler2DArray shadowMapSampler;
-layout(std140, set = 3, binding = 1) uniform DirectionalShadowMatrices { mat4 lightSpaceMatrices[FL_MAX_CASCADE_COUNT]; uint cascadeCount; vec4 cascadeSplits[FL_CASCADE_SPLIT_VEC4S]; } shadow;
-layout(set = 4, binding = 0) uniform samplerCube pointLightShadowMaps[maxPointLights];
+layout(std430, set = FL_SET_POINT_LIGHTS, binding = 0) readonly buffer PointLightBuff { SFLPointLight lights[maxPointLights]; } pointLights;
+layout(set = FL_SET_DIRECTIONAL_SHADOW, binding = 0) uniform sampler2DArray shadowMapSampler;
+layout(std140, set = FL_SET_DIRECTIONAL_SHADOW, binding = 1) uniform DirectionalShadowMatrices { mat4 lightSpaceMatrices[FL_MAX_CASCADE_COUNT]; uint cascadeCount; vec4 cascadeSplits[FL_CASCADE_SPLIT_VEC4S]; } shadow;
+layout(set = FL_SET_POINT_LIGHT_SHADOWS, binding = 0) uniform samplerCube pointLightShadowMaps[maxPointLights];
 
 void main()
 {

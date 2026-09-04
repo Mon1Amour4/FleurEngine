@@ -16,7 +16,6 @@ public:
     void CreateSwapchain(VkDevice device, VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, Fleur::SRect rect, uint32_t graphicsQueueFamily);
     void Recreate(VkSurfaceKHR surface, uint32_t graphicsQueueFamilyIdx, VkImageView multisampler, VkImageView depth);
 
-    bool SwapchainPresentationSupport(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
 
     inline VkSwapchainKHR GetSwapchain() const
     {

@@ -20,7 +20,6 @@ public:
     void Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, FVkAllocationCategory category,
               VkBufferUsageFlags usage, VkDeviceSize sizeBytes, VkDeviceSize strideSize);
 
-    void CopyToAnother(VkBuffer* dstBuffer, VkDeviceSize size, VkCommandBuffer* cmdBuffer);
     void MemCopy(const void* src, size_t size);
     void UploadDataToBuffer(const void* pData, uint64_t count);
 

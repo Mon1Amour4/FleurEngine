@@ -5,7 +5,7 @@
 
 layout(location = 0) out vec2 texCoords;
 
-layout(set = 0, binding = 0) uniform SceneData
+layout(set = FL_SET_SCENE, binding = 0) uniform SceneData
 {
     SFLSceneDataUBO scene;
 };

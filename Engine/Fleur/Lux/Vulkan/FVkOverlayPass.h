@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "../shared/constants.h"
 #include "FVkBuffer.h"
 #include "FVkCommand.h"
 #include "FVkDevice.h"
@@ -44,7 +45,7 @@ public:
     }
     VkDescriptorSetLayout GetShadowMapSetLayout() const
     {
-        return m_Program ? m_Program->GetSetLayout(1) : VK_NULL_HANDLE;
+        return m_Program ? m_Program->GetSetLayout(FL_SET_DIRECTIONAL_SHADOW) : VK_NULL_HANDLE;
     }
 
     void AddQuad(Fleur::Vec2 a, Fleur::Vec2 b, Fleur::Vec2 c, Fleur::Vec2 d, Fleur::Vec4 color);

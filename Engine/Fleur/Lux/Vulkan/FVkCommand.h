@@ -42,7 +42,6 @@ public:
     void End();
 
     void BindPipeline(VkPipeline pipeline);
-    void ExecuteSecondaryCommandBuffer(VkCommandBuffer secondary);
 
     void SetViewport(VkViewport viewport);
     void SetScissors(VkRect2D scissors);

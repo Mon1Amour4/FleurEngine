@@ -8,7 +8,7 @@ layout(push_constant) uniform PushConsts
     uint nodeIdx;
 } pc;
 
-layout(std430, set = 0, binding = 0) readonly buffer SsboBuf
+layout(std430, set = FL_SET_NODE_TRANSFORMS, binding = 0) readonly buffer SsboBuf
 {
     mat4 transforms[FL_MAX_NODE_TRANSFORMS];
 } ssbo;

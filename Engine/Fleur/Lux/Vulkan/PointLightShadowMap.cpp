@@ -108,8 +108,8 @@ void PointLightShadowMap::Begin(FVkCommandBuffer& commandBuffer, uint32_t lightI
     VkRect2D scissor{{0, 0}, m_Extent};
     vkCmdSetScissor(commandBufferHandle, 0, 1, &scissor);
 
-    vkCmdBindDescriptorSets(commandBufferHandle, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Pipeline->GetPipelineLayout(), 1, 1, &m_MatricesDescriptorSets[lightIndex],
-                            0, nullptr);
+    vkCmdBindDescriptorSets(commandBufferHandle, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Pipeline->GetPipelineLayout(), FL_SET_PASS_LOCAL, 1,
+                            &m_MatricesDescriptorSets[lightIndex], 0, nullptr);
 }
 
 void PointLightShadowMap::End(FVkCommandBuffer& commandBuffer)
@@ -144,7 +144,7 @@ void PointLightShadowMap::PrepareForSampling(FVkCommandBuffer& commandBuffer)
 
 void PointLightShadowMap::createDescriptorSet()
 {
-    const VkDescriptorSetLayout layout = m_Program->GetSetLayout(1);
+    const VkDescriptorSetLayout layout = m_Program->GetSetLayout(FL_SET_PASS_LOCAL);
     assert(layout != VK_NULL_HANDLE);
     std::array<vk::abstraction::DescriptorAllocator::PoolSizeRatio, 1> poolRatios{{
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},

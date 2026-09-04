@@ -52,6 +52,11 @@ struct FVkDescriptorCapabilities
     bool uniformTexelBufferUpdateAfterBind{false};
     bool storageTexelBufferUpdateAfterBind{false};
 
+    // Not per descriptor type, unlike update-after-bind: one feature each.
+    bool partiallyBound{false};
+    bool updateUnusedWhilePending{false};
+    bool variableDescriptorCount{false};
+
     bool SupportsUpdateAfterBind(VkDescriptorType type) const;
 };
 
@@ -148,7 +153,6 @@ private:
     VkPhysicalDevice m_PhysicalDevice;
     VkFormat m_DepthFormat{VK_FORMAT_UNDEFINED};
     FVkDescriptorCapabilities m_DescriptorCapabilities;
-    bool m_SwapchainSupport;
 
     FleurQueueFamilies m_QueueFamilies;
 
@@ -169,6 +173,5 @@ private:
 
         void Print() const;
     };
-    QueueFamiliesProperties m_QueueFamilySupport;
     static void getPresentSupport(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, std::vector<bool>& vec);
 };
