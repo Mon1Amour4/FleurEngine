@@ -38,7 +38,7 @@ struct backend : public Fleur::Graphics::IRenderer
     void UploadTextures(SFLImageViewInfo* pInfo) override;
     void RemoveTexture(AssetID texture) override;
 
-    void BeginFrame(const RenderFrameData& frameData) override;
+    [[nodiscard]] bool BeginFrame(const RenderFrameData& frameData) override;
     void Draw(AssetID model, const Fleur::Mat4& transform) override;
     void EndFrame() override;
 

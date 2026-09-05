@@ -17,13 +17,17 @@ public:
 
     void Destroy();
 
+    // Creates a usable buffer or throws; device and tracker must outlive it.
     void Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, FVkAllocationCategory category,
               VkBufferUsageFlags usage, VkDeviceSize sizeBytes, VkDeviceSize strideSize);
 
-    void MemCopy(const void* src, size_t size);
-    void UploadDataToBuffer(const void* pData, uint64_t count);
+    // Writes bytes at an offset; extends the cursor if needed.
+    void Write(const void* data, VkDeviceSize sizeBytes, VkDeviceSize offsetBytes = 0);
+    // Appends count elements of StrideBytes(); returns their byte offset.
+    [[nodiscard]] VkDeviceSize Append(const void* data, uint64_t count);
 
-    inline void Reset()
+    // Resets the cursor without clearing the buffer.
+    inline void ResetCursor()
     {
         m_CurrentSizeBytes = 0;
     }
@@ -45,15 +49,11 @@ public:
         return m_VkBuffer;
     }
 
-    inline void* MappedMemory() const
-    {
-        return m_MappedMemory;
-    }
-
+private:
+    // Maps the whole buffer; requires successful Init and no subsequent Destroy.
     void* Map();
     void Unmap();
 
-private:
     VkDevice m_Device;
     FVkMemoryTracker* m_MemoryTracker;
 

@@ -106,7 +106,7 @@ struct backend::impl
     // TEMP_DEBUG_F4_NORMAL_MAP: remove with the F4 toggle.
     bool m_NormalMappingEnabled{true};
 
-    bool beginFrame(const Fleur::Graphics::RenderFrameData& frameData);
+    [[nodiscard]] bool beginFrame(const Fleur::Graphics::RenderFrameData& frameData);
     void endFrame();
 
     // Instance, debug messenger and surface. Created first, destroyed last.

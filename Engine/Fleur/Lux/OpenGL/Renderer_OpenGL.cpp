@@ -179,9 +179,9 @@ void gl::backend::RemoveTexture(AssetID texture)
 {
     pImpl->removeTexture(texture);
 }
-void gl::backend::BeginFrame(const RenderFrameData& frameData)
+bool gl::backend::BeginFrame(const RenderFrameData& frameData)
 {
-    pImpl->beginFrame(frameData);
+    return pImpl->beginFrame(frameData);
 }
 void gl::backend::Draw(AssetID model, const Fleur::Mat4& transform)
 {
@@ -340,7 +340,7 @@ void gl::backend::impl::registerModel(AssetID id, const SVertexData* vertices, u
 }
 
 // ---------- frame ----------
-void gl::backend::impl::beginFrame(const RenderFrameData& frameData)
+bool gl::backend::impl::beginFrame(const RenderFrameData& frameData)
 {
     const auto& cameraData = frameData.camera;
     m_View = cameraData.view;
@@ -354,13 +354,14 @@ void gl::backend::impl::beginFrame(const RenderFrameData& frameData)
     renderSkybox();
 
     if (!m_GeometryProgram)
-        return;
+        return true;  // The cleared frame / skybox still needs EndFrame and presentation.
 
     glUseProgram(m_GeometryProgram);
     glUniformMatrix4fv(glGetUniformLocation(m_GeometryProgram, "uView"), 1, GL_FALSE, &m_View[0][0]);
     glUniformMatrix4fv(glGetUniformLocation(m_GeometryProgram, "uProj"), 1, GL_FALSE, &m_Proj[0][0]);
     glUniform1i(glGetUniformLocation(m_GeometryProgram, "uAlbedo"), 0);
     glBindVertexArray(m_Vao);
+    return true;
 }
 
 void gl::backend::impl::draw(AssetID model, const Fleur::Mat4& transform)

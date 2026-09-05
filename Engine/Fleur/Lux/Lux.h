@@ -62,7 +62,7 @@ public:
     void RemoveTexture(Fleur::Graphics::AssetID texture);
 
     // Frame (immediate-mode).
-    void BeginFrame(const Fleur::Graphics::RenderFrameData& frameData);
+    [[nodiscard]] bool BeginFrame(const Fleur::Graphics::RenderFrameData& frameData);
     void Draw(Fleur::Graphics::AssetID model, const Fleur::Mat4& transform);
     void RegisterShadowInstance(Fleur::Graphics::AssetID model, const Fleur::Mat4& transform,
                                 const Fleur::Graphics::BoundingBox& localBounds);

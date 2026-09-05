@@ -129,12 +129,12 @@ void Renderer::RemoveTexture(AssetID texture)
     m_Backend->RemoveTexture(texture);
 }
 
-void Renderer::BeginFrame(const Fleur::Graphics::RenderFrameData& frameData)
+bool Renderer::BeginFrame(const Fleur::Graphics::RenderFrameData& frameData)
 {
     if (frameData.pointLightsDirty)
         m_Backend->UpdatePointLight(frameData.pointLights.data(), static_cast<uint32_t>(frameData.pointLights.size()));
 
-    m_Backend->BeginFrame(frameData);
+    return m_Backend->BeginFrame(frameData);
 }
 void Renderer::Draw(AssetID model, const Fleur::Mat4& transform)
 {

@@ -50,7 +50,7 @@ struct backend::impl
     Fleur::Mat4 m_View{1.0f};
     Fleur::Mat4 m_Proj{1.0f};
     Fleur::Vec3 m_CameraDir{0.0f};
-    void beginFrame(const RenderFrameData& frameData);
+    [[nodiscard]] bool beginFrame(const RenderFrameData& frameData);
     void draw(AssetID model, const Fleur::Mat4& transform);
     void endFrame();
 

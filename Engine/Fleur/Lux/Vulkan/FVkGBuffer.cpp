@@ -25,7 +25,6 @@ void FVkGBuffer::Resize(uint32_t width, uint32_t height)
     for (FVkTexture* texture : {&position, &normal, &albedo})
     {
         texture->Recreate(extent);
-        texture->CreateImageView();
     }
 }
 
@@ -43,6 +42,4 @@ void FVkGBuffer::createTexture(FVkTexture& texture, VkFormat format)
 
     const FVkTextureContext textureContext{m_Device, m_PhysicalDevice, &m_MemoryTracker};
     texture.Create(textureContext, desc);
-
-    texture.CreateImageView();
 }

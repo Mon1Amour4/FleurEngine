@@ -77,7 +77,9 @@ struct IRenderer
     virtual void UnregisterModel(AssetID model) = 0;
     virtual void RemoveTexture(AssetID texture) = 0;
 
-    virtual void BeginFrame(const Fleur::Graphics::RenderFrameData& frameData) = 0;
+    // True starts a frame: Draw calls must be followed by EndFrame.
+    // False skips rendering: call neither Draw nor EndFrame for this iteration.
+    [[nodiscard]] virtual bool BeginFrame(const Fleur::Graphics::RenderFrameData& frameData) = 0;
     virtual void Draw(AssetID model, const Fleur::Mat4& transform) = 0;
     virtual void EndFrame() = 0;
 

@@ -1,6 +1,10 @@
 #include "FVkBuffer.h"
 
 #include <cassert>
+#include <algorithm>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
 
 #include "VkHelper.h"
 
@@ -72,6 +76,12 @@ void FVkBuffer::Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemory
                      VkBufferUsageFlags usage, VkDeviceSize sizeBytes, VkDeviceSize strideSize)
 {
     (void)physicalDevice;
+    if (device == VK_NULL_HANDLE)
+        throw std::invalid_argument("FVkBuffer::Init: null device");
+    if (sizeBytes == 0 || sizeBytes > std::numeric_limits<size_t>::max())
+        throw std::invalid_argument("FVkBuffer: invalid buffer size");
+    if (strideSize == 0 || strideSize > std::numeric_limits<uint32_t>::max())
+        throw std::invalid_argument("FVkBuffer: invalid element stride");
     Destroy();
     m_Device = device;
     m_MemoryTracker = &memoryTracker;
@@ -82,27 +92,24 @@ void FVkBuffer::Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemory
     bufferInfo.size = sizeBytes;
     bufferInfo.usage = usage;
 
-    VK_CHECK(vkCreateBuffer(m_Device, &bufferInfo, nullptr, &m_VkBuffer));
-
-    VkMemoryRequirements memRequirements;
-    vkGetBufferMemoryRequirements(m_Device, m_VkBuffer, &memRequirements);
-
-    m_Memory = m_MemoryTracker->Allocate(memRequirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, category);
-    if (m_Memory == VK_NULL_HANDLE)
+    try
     {
-        vkDestroyBuffer(m_Device, m_VkBuffer, nullptr);
-        m_VkBuffer = VK_NULL_HANDLE;
-        return;
+        VK_CHECK(vkCreateBuffer(m_Device, &bufferInfo, nullptr, &m_VkBuffer));
+
+        VkMemoryRequirements memRequirements;
+        vkGetBufferMemoryRequirements(m_Device, m_VkBuffer, &memRequirements);
+
+        m_Memory = m_MemoryTracker->Allocate(memRequirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, category);
+        if (m_Memory == VK_NULL_HANDLE)
+            throw std::runtime_error("FVkBuffer::Init: memory allocation failed");
+
+        VK_CHECK(vkBindBufferMemory(m_Device, m_VkBuffer, m_Memory, 0));
     }
-
-    const VkResult bindResult = vkBindBufferMemory(m_Device, m_VkBuffer, m_Memory, 0);
-    if (bindResult != VK_SUCCESS)
+    catch (...)
     {
-        m_MemoryTracker->Free(m_Memory);
-        m_Memory = VK_NULL_HANDLE;
-        vkDestroyBuffer(m_Device, m_VkBuffer, nullptr);
-        m_VkBuffer = VK_NULL_HANDLE;
-        VK_CHECK(bindResult);
+        // Release anything created before the failure.
+        Destroy();
+        throw;
     }
 }
 
@@ -129,32 +136,46 @@ void FVkBuffer::moveFrom(FVkBuffer&& other) noexcept
     other.m_MemoryUsage = 0;
 }
 
-void FVkBuffer::MemCopy(const void* src, size_t size)
+void FVkBuffer::Write(const void* data, VkDeviceSize sizeBytes, VkDeviceSize offsetBytes)
 {
-    vkMapMemory(m_Device, m_Memory, 0, size, 0, &m_MappedMemory);
-    memcpy(m_MappedMemory, src, size);
-    vkUnmapMemory(m_Device, m_Memory);
-    m_MappedMemory = nullptr;
+    // Subtraction avoids overflowing offset + size during validation.
+    if (offsetBytes > m_SizeBytes || sizeBytes > m_SizeBytes - offsetBytes)
+        throw std::out_of_range("FVkBuffer::Write: range exceeds buffer capacity");
+    if (sizeBytes == 0)
+        return;
+    if (data == nullptr)
+        throw std::invalid_argument("FVkBuffer::Write: null data");
+
+    const bool wasMapped = m_MappedMemory != nullptr;
+    auto* destination = static_cast<unsigned char*>(Map()) + offsetBytes;
+    std::memcpy(destination, data, static_cast<size_t>(sizeBytes));
+    if (!wasMapped)
+        Unmap();
+    m_CurrentSizeBytes = std::max(m_CurrentSizeBytes, offsetBytes + sizeBytes);
 }
 
-void FVkBuffer::UploadDataToBuffer(const void* pData, uint64_t count)
+VkDeviceSize FVkBuffer::Append(const void* data, uint64_t count)
 {
-    const VkDeviceSize sizeBytes = count * m_StrideSizeBytes;
     const VkDeviceSize offset = m_CurrentSizeBytes;
-
-    m_CurrentSizeBytes += sizeBytes;
-
-    assert(offset + sizeBytes <= m_SizeBytes);
-
-    vkMapMemory(m_Device, m_Memory, offset, sizeBytes, 0, &m_MappedMemory);
-    memcpy(m_MappedMemory, pData, sizeBytes);
-    vkUnmapMemory(m_Device, m_Memory);
-    m_MappedMemory = nullptr;
+    if (count == 0)
+        return offset;
+    if (m_StrideSizeBytes == 0)
+        throw std::logic_error("FVkBuffer::Append: buffer is not initialized");
+    // Check element count before multiplying it by the stride.
+    if (offset > m_SizeBytes || count > (m_SizeBytes - offset) / m_StrideSizeBytes)
+        throw std::out_of_range("FVkBuffer::Append: elements exceed buffer capacity");
+    Write(data, count * m_StrideSizeBytes, offset);
+    return offset;
 }
 
 void* FVkBuffer::Map()
 {
-    vkMapMemory(m_Device, m_Memory, 0, m_SizeBytes, 0, &m_MappedMemory);
+    if (m_MappedMemory)
+        return m_MappedMemory;
+
+    void* mapped = nullptr;
+    VK_CHECK(vkMapMemory(m_Device, m_Memory, 0, m_SizeBytes, 0, &mapped));
+    m_MappedMemory = mapped;
 
     return m_MappedMemory;
 }

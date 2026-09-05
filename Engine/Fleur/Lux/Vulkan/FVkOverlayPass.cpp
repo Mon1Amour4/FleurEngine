@@ -110,7 +110,7 @@ void FVkOverlayPass::Record(FVkCommandBuffer& cmd, uint32_t frameIndex)
 
     assert(frameIndex < m_Buffers.size());
 
-    m_Buffers[frameIndex].MemCopy(m_Geometry.data(), m_Geometry.size() * sizeof(OverlayVertex));
+    m_Buffers[frameIndex].Write(m_Geometry.data(), m_Geometry.size() * sizeof(OverlayVertex));
     cmd.BindPipeline(m_Pipeline->GetPipeline());
     cmd.BindVertexBuffer(&m_Buffers[frameIndex].GetBuffer());
     cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), &m_TexturesDescriptorSet, FL_SET_GLOBAL_TEXTURES, 1);

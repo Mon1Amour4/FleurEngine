@@ -3,6 +3,22 @@ message(STATUS "Fleur tests are ENABLED")
 include(../External/googletest.cmake)
 include(GoogleTest)
 
+# Real resource wrappers, fake Vulkan calls: no GPU or engine startup required.
+find_package(Vulkan REQUIRED)
+add_executable(FleurVulkanBufferTests
+    src/VulkanBufferTests.cpp
+    src/VulkanTextureTests.cpp
+    ../Engine/Fleur/Lux/Vulkan/FVkBuffer.cpp
+    ../Engine/Fleur/Lux/Vulkan/FVkTexture.cpp
+)
+target_include_directories(FleurVulkanBufferTests PRIVATE ../Engine/Fleur/Lux/Vulkan ../Engine ../Engine/External/glm ${Vulkan_INCLUDE_DIRS})
+target_link_libraries(FleurVulkanBufferTests PRIVATE GTest::gtest_main)
+target_compile_features(FleurVulkanBufferTests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(FleurVulkanBufferTests PRIVATE /EHsc /utf-8)
+endif()
+gtest_discover_tests(FleurVulkanBufferTests DISCOVERY_MODE PRE_TEST)
+
 set(SRC_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/src)
 set(INCLUDE_FOLDER ${CMAKE_CURRENT_SOURCE_DIR}/include)
 

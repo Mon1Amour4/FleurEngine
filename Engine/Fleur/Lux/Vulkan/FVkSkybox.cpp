@@ -123,7 +123,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
     m_UniformBuffer->Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, m_SizeOfUniformBuffer, m_SizeOfUniformBuffer);
     std::array<Fleur::Mat4, 2> initialMatrices = {Fleur::Mat4(1.0f), Fleur::Mat4(1.0f)};
-    m_UniformBuffer->MemCopy(initialMatrices.data(), m_SizeOfUniformBuffer);
+    m_UniformBuffer->Write(initialMatrices.data(), m_SizeOfUniformBuffer);
     // 6. Descriptor Set
     createSkyboxDescriptorSet(imageView);
     // 7. VertexBuffer
@@ -131,7 +131,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
     m_VertexBuffer->Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, m_VertexBufferSize, sizeof(Fleur::Vec3));
     // 8. Copy vertices to vertex buffer
-    m_VertexBuffer->MemCopy(m_Vertices, m_VertexBufferSize);
+    m_VertexBuffer->Write(m_Vertices, m_VertexBufferSize);
 }
 
 void FVkSkybox::createSkyboxDescriptorPool()
@@ -255,7 +255,7 @@ void FVkSkybox::Record(VkCommandBuffer& cmd, VkExtent2D swapchainExtent, const F
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Pipeline->GetPipelineLayout(), 0, 1, &m_SkyboxDescriptorSet, 0, nullptr);
 
-    m_UniformBuffer->MemCopy(&cameraData.view, sizeof(Fleur::Mat4) * 2);
+    m_UniformBuffer->Write(&cameraData.view, sizeof(Fleur::Mat4) * 2);
 
     vkCmdDraw(cmd, m_VertexCount, 1, 0, 0);
 }

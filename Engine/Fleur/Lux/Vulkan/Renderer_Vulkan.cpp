@@ -97,9 +97,9 @@ void vk::backend::RemoveTexture(AssetID texture)
 {
     // TODO: free the bindless texture slot (slot free-list). Stubbed for now.
 }
-void vk::backend::BeginFrame(const Fleur::Graphics::RenderFrameData& frameData)
+bool vk::backend::BeginFrame(const Fleur::Graphics::RenderFrameData& frameData)
 {
-    pImpl->beginFrame(frameData);
+    return pImpl->beginFrame(frameData);
 }
 void vk::backend::Draw(AssetID model, const Fleur::Mat4& transform)
 {
@@ -975,7 +975,6 @@ void vk::backend::impl::createDepthAttachment(FVkTexture& texture, VkExtent2D ex
 
     const FVkTextureContext textureContext{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()};
     texture.Create(textureContext, desc);
-    texture.CreateImageView();
 
     TransitionTextureNow(uploadContext(), texture, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 }
@@ -1037,7 +1036,7 @@ void vk::backend::impl::updatePointLight(const SFLPointLight* light, uint32_t li
 
     assert(m_PointLights.size() <= m_MaxPointLights);
 
-    m_PointLightsBuffer->UploadDataToBuffer(light, lightCount);
+    m_PointLightsBuffer->Write(light, static_cast<VkDeviceSize>(lightCount) * sizeof(SFLPointLight));
 }
 
 void vk::backend::impl::updateShadowMapDescriptorSets()
@@ -1121,7 +1120,7 @@ void vk::backend::impl::ExecuteDirectionalShadowSubpass()
     const float cameraDepthRange = m_FrameData.camera.farPlane - m_FrameData.camera.nearPlane;
     for (size_t i = 0; i < cascadeCount; ++i)
         matrices.cascadeSplits[i / 4][i % 4] = m_FrameData.camera.nearPlane + m_ShadowCascades.GetSplit(i) * cameraDepthRange;
-    frame.scene.m_DirectionalShadowMatricesBuffer.MemCopy(&matrices, sizeof(matrices));
+    frame.scene.m_DirectionalShadowMatricesBuffer.Write(&matrices, sizeof(matrices));
 
     // Two binds rather than one array: the sets this pass uses are not adjacent any more —
     // transforms are shared (set 2), the light matrices are its own (set 7).
@@ -1344,9 +1343,9 @@ bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frame
     m_FrameData = frameData;
     m_FrameData.camera.proj[1][1] *= -1;  // Vulkan Y-flip for all VK passes.
 
-    frame.scene.m_SceneNodeTransformsStorageBuffer.Reset();
+    frame.scene.m_SceneNodeTransformsStorageBuffer.ResetCursor();
 
-    m_PointLightsBuffer->Reset();
+    m_PointLightsBuffer->ResetCursor();
 
     Fleur::Graphics::SFLSceneDataUBO sceneData{
         m_FrameData.camera.view,
@@ -1355,7 +1354,7 @@ bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frame
         m_FrameData.directionalLight.color,
         m_FrameData.directionalLight.dirIntens,
     };
-    GetCurrentFrame().scene.m_SceneDataBuffer.MemCopy(&sceneData, sizeof(sceneData));
+    GetCurrentFrame().scene.m_SceneDataBuffer.Write(&sceneData, sizeof(sceneData));
 
     VkResult resetCmd = vkResetCommandPool(m_Device->GetLogicalDevice(), frame.m_CommandPools.GetCommandPool(), 0);
     if (resetCmd != VK_SUCCESS)
@@ -1405,8 +1404,6 @@ void vk::backend::impl::registerModel(AssetID id, const SVertexData* vertices, u
     registeredBatch.globalNodeStartIdx = m_InstanceNodeTransforms.size();
     registeredBatch.nodeTransformCount = transformNodesCount;
 
-    uint64_t globalIndexOffset = m_IndexBuffer->CurrentSize() / m_IndexBuffer->StrideBytes();
-    uint64_t globalVertexOffset = m_VertexBuffer->CurrentSize() / m_VertexBuffer->StrideBytes();
 
     if (verticesCount > 0 && indexCount > 0)
     {
@@ -1418,8 +1415,8 @@ void vk::backend::impl::registerModel(AssetID id, const SVertexData* vertices, u
 
     uint64_t primitiveStartIdx = m_Primitives.size();
 
-    m_VertexBuffer->UploadDataToBuffer(vertices, verticesCount);
-    m_IndexBuffer->UploadDataToBuffer(indices, indexCount);
+    const uint64_t globalVertexOffset = m_VertexBuffer->Append(vertices, verticesCount) / m_VertexBuffer->StrideBytes();
+    const uint64_t globalIndexOffset = m_IndexBuffer->Append(indices, indexCount) / m_IndexBuffer->StrideBytes();
 
     m_InstanceNodeTransforms.reserve(m_InstanceNodeTransforms.size() + transformNodesCount);
     m_InstanceNodeTransforms.insert(m_InstanceNodeTransforms.end(), transformNodes, transformNodes + transformNodesCount);
@@ -1478,8 +1475,8 @@ void vk::backend::impl::drawModel(AssetID id, const Fleur::Mat4& modelTransform)
 
     memcpy(&matrices[2], &m_InstanceNodeTransforms[batch.globalNodeStartIdx], sizeof(Fleur::Mat4) * batch.nodeTransformCount);
 
-    uint32_t ssboCurrentIdx = frame.scene.m_SceneNodeTransformsStorageBuffer.CurrentSize() / frame.scene.m_SceneNodeTransformsStorageBuffer.StrideBytes();
-    frame.scene.m_SceneNodeTransformsStorageBuffer.UploadDataToBuffer(matrices.data(), matricesCount);
+    uint32_t ssboCurrentIdx = frame.scene.m_SceneNodeTransformsStorageBuffer.Append(matrices.data(), matricesCount)
+                              / frame.scene.m_SceneNodeTransformsStorageBuffer.StrideBytes();
 
     for (size_t i = 0; i < batch.instancesCount; i++)
     {

@@ -55,7 +55,6 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
 
         // Two lenses onto the same depth cube: the default one samples it as a cube in the
         // lighting shader, the array one is what the shadow pass renders into layer by layer.
-        m_PointLightShadowMaps[index].CreateImageView();
         m_ArrayImageViews[index] = m_PointLightShadowMaps[index].CreateView(VK_IMAGE_VIEW_TYPE_2D_ARRAY, kCubeLayers);
     }
 
@@ -166,9 +165,7 @@ void PointLightShadowMap::UpdateMatrices(uint32_t lightIndex, const std::array<F
 {
     assert(lightIndex < m_TextureCount);
 
-    void* mappedMemory = m_MatricesBuffer.Map();
-    std::memcpy(static_cast<char*>(mappedMemory) + sizeof(ShadowMatrices) * lightIndex, matrices.data(), sizeof(ShadowMatrices));
-    m_MatricesBuffer.Unmap();
+    m_MatricesBuffer.Write(matrices.data(), sizeof(ShadowMatrices), sizeof(ShadowMatrices) * static_cast<VkDeviceSize>(lightIndex));
 }
 
 void PointLightShadowMap::CreatePipeline(FVkShaderProgram& program)

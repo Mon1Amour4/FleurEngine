@@ -270,9 +270,11 @@ void Fleur::Application::Run()
         {
             sceneFrameData.pointLights = std::move(lightingFrameData.pointLights);
         }
-        renderer->BeginFrame(sceneFrameData);
-        m_Scene->Submit(*renderer);
-        renderer->EndFrame();
+        if (renderer->BeginFrame(sceneFrameData))
+        {
+            m_Scene->Submit(*renderer);
+            renderer->EndFrame();
+        }
 
         m_Window->SetMouseWheelScrollData(0, 0);
         // Fleur::Core::Benchmark::Frame();

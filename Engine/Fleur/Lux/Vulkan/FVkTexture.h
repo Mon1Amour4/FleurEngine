@@ -67,8 +67,8 @@ struct FVkUploadContext
 // Creates `texture` from `desc`, pushes `dataSize` bytes through a staging buffer, generates
 // mips when desc.mipLevels > 1, and creates the default view. Layers are fed from consecutive
 // dataSize / desc.layerCount slices, so `desc` is the only thing that decides the layer count.
-// Returns false if the image allocation failed; leaves the image in SHADER_READ_ONLY_OPTIMAL.
-bool UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize);
+// Throws on failure; leaves the image in SHADER_READ_ONLY_OPTIMAL.
+void UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize);
 
 // Moves an already-created image into `layout` through a one-shot submit. For the moment
 // right after Create, when there is no frame command buffer to record the barrier into.
@@ -85,25 +85,18 @@ public:
     FVkTexture(FVkTexture&& other) noexcept;
     FVkTexture& operator=(FVkTexture&& other) noexcept;
 
-    // Creates the image and binds device-local memory to it. Returns VK_NULL_HANDLE if
-    // the allocation failed. Does not create a view — call CreateImageView after.
-    VkImage Create(const FVkTextureContext& context, const FVkTextureDesc& desc);
+    // Creates image, memory and default view, or cleans up and throws.
+    // GPU use of the previous image must have finished before replacing it.
+    void Create(const FVkTextureContext& context, const FVkTextureDesc& desc);
 
-    // Rebuilds the image at a new extent, carrying over everything else from the desc it
-    // was created with. Like Create it leaves no view behind and resets the tracked layout
-    // to UNDEFINED, so the caller recreates the view exactly as it did the first time.
-    // Only valid on a texture that was created and not explicitly destroyed.
-    VkImage Recreate(VkExtent3D extent);
+    // Rebuilds image and default view at a new size; contents and extra views are lost.
+    // Requires a created texture with no GPU work pending; layout becomes UNDEFINED.
+    void Recreate(VkExtent3D extent);
 
     inline const FVkTextureDesc& GetDesc() const
     {
         return m_Desc;
     }
-
-    // A view is a lens onto the image, not a property of it. This is the default lens,
-    // derived from the desc: cube when cube-compatible, 3D for a volume, 2D array when it
-    // has more than one layer, plain 2D otherwise. GetImageView returns this one.
-    VkImageView CreateImageView();
 
     // Another lens onto the same image, for a use the default one cannot serve — reading
     // a cube as a 2D array to render into it layer by layer, say. Owned here and destroyed
@@ -124,13 +117,6 @@ public:
     // drops those — so this is not a way to ask for a bare memory dependency.
     void TransitionTo(VkCommandBuffer cmd, VkImageLayout newLayout);
 
-    // For transitions this object did not record — a one-shot upload, or a pass that
-    // moved the image through some other path.
-    inline void SetLayout(VkImageLayout layout)
-    {
-        m_Layout = layout;
-    }
-
     inline VkImageView GetImageView() const
     {
         return m_ImageView;
@@ -145,6 +131,17 @@ public:
     }
 
 private:
+    friend void UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const FVkTextureDesc& desc, const void* data, VkDeviceSize dataSize);
+    friend void TransitionTextureNow(const FVkUploadContext& context, FVkTexture& texture, VkImageLayout layout);
+
+    // Tracks transitions performed by the upload helpers.
+    void SetLayout(VkImageLayout layout)
+    {
+        m_Layout = layout;
+    }
+
+    // Selects the default view type from the image description.
+    void CreateImageView();
     // What the image was built from. Kept whole so Recreate does not have to be told
     // again, and so barriers and views derive their aspect, mip and layer counts from the
     // same place the image did.

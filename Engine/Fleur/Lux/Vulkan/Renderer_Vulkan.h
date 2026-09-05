@@ -52,7 +52,7 @@ struct backend : public Fleur::Graphics::IRenderer
     virtual void UnregisterModel(AssetID model) override;
     virtual void RemoveTexture(AssetID texture) override;
 
-    virtual void BeginFrame(const Fleur::Graphics::RenderFrameData& frameData) override;
+    [[nodiscard]] virtual bool BeginFrame(const Fleur::Graphics::RenderFrameData& frameData) override;
     virtual void Draw(AssetID model, const Fleur::Mat4& transform) override;
     virtual void EndFrame() override;
 
