@@ -55,6 +55,8 @@ SET(PROJECT_SOURCES
     FVkMemoryTracker.cpp
     FVkBuffer.cpp
     FVkCommand.cpp
+    FVkCommandBuffer.cpp
+    FVkCommandPool.cpp
     FVkPipeline.cpp
     FVkFrame.cpp
     FVkInstance.cpp

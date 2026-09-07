@@ -201,7 +201,7 @@ void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFL
     {
         m_LineBuffers[frameIndex].Write(m_Lines.data(), m_Lines.size() * sizeof(SDebugVertex));
         cmd.BindPipeline(m_LinePipeline->GetPipeline());
-        cmd.BindVertexBuffer(&m_LineBuffers[frameIndex].GetBuffer());
+        cmd.BindVertexBuffer(m_LineBuffers[frameIndex].GetBuffer());
         cmd.PushConstant(m_LinePipeline->GetPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, viewProj);
         cmd.Draw(static_cast<uint32_t>(m_Lines.size()), 0);
     }
@@ -210,7 +210,7 @@ void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFL
     {
         m_PointBuffers[frameIndex].Write(m_Points.data(), m_Points.size() * sizeof(SDebugVertex));
         cmd.BindPipeline(m_PointPipeline->GetPipeline());
-        cmd.BindVertexBuffer(&m_PointBuffers[frameIndex].GetBuffer());
+        cmd.BindVertexBuffer(m_PointBuffers[frameIndex].GetBuffer());
         cmd.PushConstant(m_PointPipeline->GetPipelineLayout(), VK_SHADER_STAGE_VERTEX_BIT, viewProj);
         cmd.Draw(static_cast<uint32_t>(m_Points.size()), 0);
     }
@@ -250,8 +250,8 @@ void FVkDebugDraw::RecordWorld(FVkCommandBuffer& cmd, const Fleur::Graphics::SFL
 
         m_GeometryBuffers[frameIndex].Write(geometry.data(), geometry.size() * sizeof(GeometryVertex));
         cmd.BindPipeline(m_QuadPipeline->GetPipeline());
-        cmd.BindVertexBuffer(&m_GeometryBuffers[frameIndex].GetBuffer());
-        cmd.BindDescriptorSets(m_QuadPipeline->GetPipelineLayout(), &m_GeometryTexturesDescriptorSet, FL_SET_GLOBAL_TEXTURES, 1);
+        cmd.BindVertexBuffer(m_GeometryBuffers[frameIndex].GetBuffer());
+        cmd.BindDescriptorSets(m_QuadPipeline->GetPipelineLayout(), {&m_GeometryTexturesDescriptorSet, 1}, FL_SET_GLOBAL_TEXTURES);
         for (const auto& drawInfo : drawInfos)
         {
             const auto& material = m_GeometryMaterials[drawInfo.materialIdx];

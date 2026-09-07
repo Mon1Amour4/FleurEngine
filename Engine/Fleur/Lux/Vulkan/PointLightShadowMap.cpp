@@ -64,7 +64,7 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
 
 void PointLightShadowMap::Begin(FVkCommandBuffer& commandBuffer, uint32_t lightIndex)
 {
-    VkCommandBuffer rawCommandBuffer = *commandBuffer.GetCommandBuffer();
+    VkCommandBuffer rawCommandBuffer = commandBuffer.GetCommandBuffer();
     VkCommandBuffer commandBufferHandle = rawCommandBuffer;
     assert(commandBufferHandle != VK_NULL_HANDLE);
     assert(lightIndex < m_TextureCount);
@@ -113,7 +113,7 @@ void PointLightShadowMap::Begin(FVkCommandBuffer& commandBuffer, uint32_t lightI
 
 void PointLightShadowMap::End(FVkCommandBuffer& commandBuffer)
 {
-    VkCommandBuffer commandBufferHandle = *commandBuffer.GetCommandBuffer();
+    VkCommandBuffer commandBufferHandle = commandBuffer.GetCommandBuffer();
     assert(commandBufferHandle != VK_NULL_HANDLE);
 
     vkCmdEndRendering(commandBufferHandle);
@@ -126,7 +126,7 @@ void PointLightShadowMap::End(FVkCommandBuffer& commandBuffer)
 
 void PointLightShadowMap::PrepareForSampling(FVkCommandBuffer& commandBuffer)
 {
-    VkCommandBuffer commandBufferHandle = *commandBuffer.GetCommandBuffer();
+    VkCommandBuffer commandBufferHandle = commandBuffer.GetCommandBuffer();
     assert(commandBufferHandle != VK_NULL_HANDLE);
     assert(m_ActiveLightIndex == UINT32_MAX);
 

@@ -2,16 +2,27 @@
 
 #include <vulkan/vulkan.h>
 
-#include <Fleur/Math/Math.hpp>
-#include <vector>
+#include <cstdint>
+#include <span>
+
+struct FBeginRenderingDesc;
 
 class FVkCommandPool
 {
 public:
-    FVkCommandPool();
+    FVkCommandPool() = default;
     ~FVkCommandPool();
 
-    void Init(VkDevice device, VkCommandPoolCreateFlagBits usage, uint32_t queueFamilyIndex);
+    FVkCommandPool(const FVkCommandPool&) = delete;
+    FVkCommandPool& operator=(const FVkCommandPool&) = delete;
+    FVkCommandPool(FVkCommandPool&& other) noexcept;
+    // Release the destination's command-buffer wrappers before replacing its pool.
+    FVkCommandPool& operator=(FVkCommandPool&& other) noexcept;
+
+    // Creates the pool once; device must outlive it.
+    void Init(VkDevice device, VkCommandPoolCreateFlags flags, uint32_t queueFamilyIndex);
+    // Resets all command buffers; their GPU work must be finished.
+    void Reset();
 
     inline VkCommandPool GetCommandPool() const
     {
@@ -19,10 +30,8 @@ public:
     }
 
 private:
-    VkCommandPool m_CommandPool;
-    VkDevice m_Device;
-    VkCommandPoolCreateFlagBits m_Usage;
-    int m_QueueFamilyIndex;
+    VkCommandPool m_CommandPool{VK_NULL_HANDLE};
+    VkDevice m_Device{VK_NULL_HANDLE};
 };
 
 class FVkCommandBuffer
@@ -31,13 +40,18 @@ public:
     FVkCommandBuffer();
     ~FVkCommandBuffer();
 
-    void Init(VkDevice device, VkCommandPool pool, VkCommandBufferLevel level);
+    FVkCommandBuffer(const FVkCommandBuffer&) = delete;
+    FVkCommandBuffer& operator=(const FVkCommandBuffer&) = delete;
+    FVkCommandBuffer(FVkCommandBuffer&& other) noexcept;
+    // Previous GPU work must finish before freeing or replacing this buffer.
+    FVkCommandBuffer& operator=(FVkCommandBuffer&& other) noexcept;
 
-    inline bool Valid() const
-    {
-        return m_Valid;
-    }
+    // Creates a primary buffer once; device and pool must outlive it.
+    void Init(VkDevice device, VkCommandPool pool, VkCommandBufferLevel level = VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+
+    // Requires a pool with RESET_COMMAND_BUFFER_BIT and finished GPU work.
     void Reset();
+    // Records commands; waiting for previous GPU work is the caller's responsibility.
     void Begin();
     void End();
 
@@ -46,60 +60,35 @@ public:
     void SetViewport(VkViewport viewport);
     void SetScissors(VkRect2D scissors);
 
-    void BindVertexBuffer(VkBuffer* buffer);
-    void BindIndexBuffer(VkBuffer* buffer, VkIndexType indextype);
-    void BindDescriptorSets(VkPipelineLayout pipelineLayout, VkDescriptorSet* descriptorSets, uint32_t firstSet, uint32_t descriptorSetsCount);
+    void BindVertexBuffer(VkBuffer buffer, VkDeviceSize offsetBytes = 0);
+    void BindIndexBuffer(VkBuffer buffer, VkIndexType indexType, VkDeviceSize offsetBytes = 0);
+    void BindDescriptorSets(VkPipelineLayout pipelineLayout, std::span<const VkDescriptorSet> descriptorSets, uint32_t firstSet = 0);
 
     void CmdBeginDebugLabel(PFN_vkCmdBeginDebugUtilsLabelEXT func, const char* name);
     void CmdEndDebugLabel(PFN_vkCmdEndDebugUtilsLabelEXT func);
 
-    template <typename VulkanHandle>
-    VkResult CmdSetObjectName(PFN_vkSetDebugUtilsObjectNameEXT func, VkDevice device, VkObjectType objectType, VulkanHandle handle, const char* name)
-    {
-        if (func == nullptr || name == nullptr)
-            return VK_SUCCESS;
-
-        uint64_t handleValue = 0;
-
-        if constexpr (std::is_pointer_v<VulkanHandle>)
-        {
-            handleValue = reinterpret_cast<uint64_t>(handle);
-        }
-        else
-        {
-            handleValue = static_cast<uint64_t>(handle);
-        }
-
-        return SetObjectName(func, device, objectType, handleValue, name);
-    }
-
-
     template <typename T>
-    void PushConstant(VkPipelineLayout pipelineLayout, VkShaderStageFlags shaderStage, T constant)
+    void PushConstant(VkPipelineLayout pipelineLayout, VkShaderStageFlags shaderStage, const T& constant)
     {
         vkCmdPushConstants(m_CommandBuffer, pipelineLayout, shaderStage, 0, sizeof(T), &constant);
     }
 
     void Draw(uint32_t count, uint32_t vertexStart = 0);
-    void DrawIndexed(uint32_t indexCount, size_t indexOffset, size_t vertexOffset, uint32_t instanceCout, uint32_t instanceStartIdx);
+    void DrawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t instanceCount, uint32_t firstInstance);
 
-    void BeginRendering(VkImageView renderTarget, VkImageView depthRenderTarget, VkRect2D renderarea);
+    void BeginRendering(const FBeginRenderingDesc& desc);
     void EndRendering();
 
-    inline VkCommandBuffer* GetCommandBuffer()
+    // Borrowed handle; the wrapper retains ownership.
+    inline VkCommandBuffer GetCommandBuffer() const
     {
-        return &m_CommandBuffer;
+        return m_CommandBuffer;
     }
 
 private:
     VkDevice m_Device;
-    VkCommandBufferLevel m_Level;
     VkCommandPool m_CommandPool;
     VkCommandBuffer m_CommandBuffer;
-
-    bool m_Valid;
-
-    VkResult SetObjectName(PFN_vkSetDebugUtilsObjectNameEXT func, VkDevice device, VkObjectType objectType, uint64_t objectHandle, const char* name);
 };
 
 class FVkSingleTimeCommandBuffer

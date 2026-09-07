@@ -1,6 +1,8 @@
 #pragma once
 
 #include <vulkan/vulkan.h>
+#include <cstdint>
+#include <type_traits>
 
 namespace vk
 {
@@ -22,5 +24,32 @@ void PopulateDebugMessengerCreateInfo(VkDebugUtilsMessengerCreateInfoEXT& create
 VkResult CreateDebugUtilsMessenger(VkInstance instance, const VkDebugUtilsMessengerCreateInfoEXT* pCreateInfo, const VkAllocationCallbacks* pAllocator,
                                    VkDebugUtilsMessengerEXT* pDebugMessenger);
 void DestroyDebugUtilsMessenger(VkInstance instance, VkDebugUtilsMessengerEXT debugMessenger, const VkAllocationCallbacks* pAllocator);
+
+// Names an object immediately; no command buffer is involved.
+template <typename VulkanHandle>
+VkResult SetObjectName(PFN_vkSetDebugUtilsObjectNameEXT func, VkDevice device, VkObjectType objectType, VulkanHandle handle, const char* name)
+{
+    if (func == nullptr || name == nullptr || handle == VulkanHandle{})
+        return VK_SUCCESS;
+
+    uint64_t handleValue = 0;
+
+    if constexpr (std::is_pointer_v<VulkanHandle>)
+    {
+        handleValue = reinterpret_cast<uint64_t>(handle);
+    }
+    else
+    {
+        handleValue = static_cast<uint64_t>(handle);
+    }
+
+    VkDebugUtilsObjectNameInfoEXT info{};
+    info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
+    info.objectType = objectType;
+    info.objectHandle = handleValue;
+    info.pObjectName = name;
+    return func(device, &info);
+}
+
 
 }  // namespace vk

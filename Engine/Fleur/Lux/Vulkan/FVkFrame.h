@@ -67,11 +67,15 @@ struct FVkFrameContext
 // frame, and wrapping a resource bundle in getters would buy nothing. What this type does
 // own is their lifetime.
 //
-// Special members are left implicit: m_Frames is a std::vector sized once with resize(),
-// which needs the move constructor. The vector is filled before anything takes a reference
-// into it and never grows again, so the handles below are never left in two places at once.
+// The frame vector is sized before Init and never grows afterwards.
 struct FVkFrame
 {
+    FVkFrame() = default;
+    FVkFrame(const FVkFrame&) = delete;
+    FVkFrame& operator=(const FVkFrame&) = delete;
+    FVkFrame(FVkFrame&&) noexcept = default;
+    // Memberwise assignment would destroy the pool before its old command buffer.
+    FVkFrame& operator=(FVkFrame&&) = delete;
     // Creates the command pool and buffer, the fence and the acquire semaphore, the scene
     // buffers and the descriptor pool. The shadow map is not created here: it is a depth
     // attachment built the same way as the renderer's other ones, and it is rebuilt on resize

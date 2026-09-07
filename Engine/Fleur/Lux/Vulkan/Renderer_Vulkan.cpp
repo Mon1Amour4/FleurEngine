@@ -1059,7 +1059,7 @@ void vk::backend::impl::BeginShadowRendering()
     auto& cmd = frame.m_CommandBuffers;
     auto& directionalLightShadowMap = frame.m_DirectionalLightShadowMap;
 
-    directionalLightShadowMap.TransitionTo(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    directionalLightShadowMap.TransitionTo(cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 
     const VkExtent3D& shadowVolume = directionalLightShadowMap.GetDesc().extent;
     const VkExtent2D shadowExtent{shadowVolume.width, shadowVolume.height};
@@ -1086,10 +1086,10 @@ void vk::backend::impl::BeginShadowRendering()
     renderingDesc.layerCount = m_ShadowCascades.GetCascadeCount();
     renderingDesc.viewMask = 0;
 
-    BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
+    cmd.BeginRendering(renderingDesc);
 
-    cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
-    cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
+    cmd.BindVertexBuffer(m_VertexBuffer->GetBuffer());
+    cmd.BindIndexBuffer(m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
 
     // We need to bind shadow pass pipeline
     cmd.BindPipeline(m_ShadowPipeline->GetPipeline());
@@ -1124,8 +1124,8 @@ void vk::backend::impl::ExecuteDirectionalShadowSubpass()
 
     // Two binds rather than one array: the sets this pass uses are not adjacent any more —
     // transforms are shared (set 2), the light matrices are its own (set 7).
-    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, FL_SET_NODE_TRANSFORMS, 1);
-    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), &frame.scene.m_DirectionalShadowMatricesDescriptor, FL_SET_PASS_LOCAL, 1);
+    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), {&frame.scene.m_SceneNodeTransformsDescriptor, 1}, FL_SET_NODE_TRANSFORMS);
+    cmd.BindDescriptorSets(m_ShadowPipeline->GetPipelineLayout(), {&frame.scene.m_DirectionalShadowMatricesDescriptor, 1}, FL_SET_PASS_LOCAL);
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
@@ -1171,9 +1171,9 @@ void vk::backend::impl::ExecutePointLightShadowSubpass()
         m_PointLightShadowMaps.UpdateMatrices(static_cast<uint32_t>(i), faceViewProjections);
         m_PointLightShadowMaps.Begin(cmd, i);
 
-        cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
-        cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
-        cmd.BindDescriptorSets(m_PointLightShadowMaps.GetPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, FL_SET_NODE_TRANSFORMS, 1);
+        cmd.BindVertexBuffer(m_VertexBuffer->GetBuffer());
+        cmd.BindIndexBuffer(m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
+        cmd.BindDescriptorSets(m_PointLightShadowMaps.GetPipelineLayout(), {&frame.scene.m_SceneNodeTransformsDescriptor, 1}, FL_SET_NODE_TRANSFORMS);
 
         for (const auto& drawItem : m_OpaqueDrawItems)
         {
@@ -1204,7 +1204,7 @@ void vk::backend::impl::ExecuteShadowPass()
     ExecutePointLightShadowSubpass();
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 
-    shadowMap.TransitionTo(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    shadowMap.TransitionTo(cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }
@@ -1222,7 +1222,8 @@ void vk::backend::impl::SubmitFrame()
     submitInfo.pWaitSemaphores = waitSemaphores;
     submitInfo.pWaitDstStageMask = waitStages;
     submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = cmd.GetCommandBuffer();
+    const VkCommandBuffer commandBuffer = cmd.GetCommandBuffer();
+    submitInfo.pCommandBuffers = &commandBuffer;
 
     VkSemaphore signalSemaphores[] = {m_RenderFinished[m_ImageIndex]};
     submitInfo.signalSemaphoreCount = 1;
@@ -1356,12 +1357,7 @@ bool vk::backend::impl::beginFrame(const Fleur::Graphics::RenderFrameData& frame
     };
     GetCurrentFrame().scene.m_SceneDataBuffer.Write(&sceneData, sizeof(sceneData));
 
-    VkResult resetCmd = vkResetCommandPool(m_Device->GetLogicalDevice(), frame.m_CommandPools.GetCommandPool(), 0);
-    if (resetCmd != VK_SUCCESS)
-    {
-        DBG_PRINTM("Failed to vkResetCommandPool!")
-        assert(false);
-    }
+    frame.m_CommandPools.Reset();
 
     auto& cmd = frame.m_CommandBuffers;
     cmd.Begin();
@@ -1377,7 +1373,7 @@ void vk::backend::impl::endFrame()
     ExecuteTransparentPass();
 
     auto& cmd = GetCurrentFrame().m_CommandBuffers;
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
+    transitionImageLayout(cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
                           VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_ASPECT_COLOR_BIT, 1);
     m_SwapchainImageLayouts[m_ImageIndex] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
@@ -1538,7 +1534,7 @@ void vk::backend::impl::ExecuteGBufferPass()
     colorAttachments[1].imageView = m_GBuffer->GetNormalTexture().GetImageView();
     colorAttachments[2].imageView = m_GBuffer->GetAlbedoTexture().GetImageView();
 
-    m_GBuffer->TransitionColorTargets(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    m_GBuffer->TransitionColorTargets(cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
     FRenderingDepthAttachmentDesc depthDesc{};
     depthDesc.imageView = m_DepthRenderTarget.GetImageView();
@@ -1556,10 +1552,10 @@ void vk::backend::impl::ExecuteGBufferPass()
     renderingDesc.layerCount = 1;
     renderingDesc.viewMask = 0;
 
-    BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
+    cmd.BeginRendering(renderingDesc);
 
-    cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
-    cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
+    cmd.BindVertexBuffer(m_VertexBuffer->GetBuffer());
+    cmd.BindIndexBuffer(m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
 
     // We need to bind shadow pass pipeline
     cmd.BindPipeline(m_GBufferPipeline->GetPipeline());
@@ -1577,9 +1573,9 @@ void vk::backend::impl::ExecuteGBufferPass()
     const VkImageView fallbackImageView = m_TextureMap[m_FallbackTextureIdx].GetImageView();
 
     // Update Scene data only once per frame
-    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneDataDescriptor, FL_SET_SCENE, 1);
-    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &m_TextureSet, FL_SET_GLOBAL_TEXTURES, 1);
-    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), &frame.scene.m_SceneNodeTransformsDescriptor, FL_SET_NODE_TRANSFORMS, 1);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), {&frame.scene.m_SceneDataDescriptor, 1}, FL_SET_SCENE);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), {&m_TextureSet, 1}, FL_SET_GLOBAL_TEXTURES);
+    cmd.BindDescriptorSets(m_GBufferProgram->GetVkPipelineLayout(), {&frame.scene.m_SceneNodeTransformsDescriptor, 1}, FL_SET_NODE_TRANSFORMS);
 
     for (const auto& drawItem : m_OpaqueDrawItems)
     {
@@ -1597,7 +1593,7 @@ void vk::backend::impl::ExecuteGBufferPass()
 
     cmd.EndRendering();
 
-    m_GBuffer->TransitionColorTargets(*cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    m_GBuffer->TransitionColorTargets(cmd.GetCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }
@@ -1609,7 +1605,7 @@ void vk::backend::impl::ExecuteLightingPass()
 
     cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "Lighting Pass");
 
-    transitionImageLayout(*cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
+    transitionImageLayout(cmd.GetCommandBuffer(), m_Swapchain->GetSwapchainImage(m_ImageIndex), m_Swapchain->GetImageFormat(),
                           m_SwapchainImageLayouts[m_ImageIndex], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
     m_SwapchainImageLayouts[m_ImageIndex] = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
@@ -1625,7 +1621,7 @@ void vk::backend::impl::ExecuteLightingPass()
     renderingDesc.renderArea = renderArea;
     renderingDesc.colorAttachment = &colorDesc;
     renderingDesc.layerCount = 1;
-    BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
+    cmd.BeginRendering(renderingDesc);
 
     cmd.BindPipeline(m_DeferredLightingPipeline->GetPipeline());
     const VkViewport viewport{.x = 0.0f,
@@ -1642,10 +1638,10 @@ void vk::backend::impl::ExecuteLightingPass()
     const VkPipelineLayout lightingLayout = m_DeferredLightingProgram->GetVkPipelineLayout();
     std::array<VkDescriptorSet, 2> lightSets{m_PointLightsDescriptorSet, frame.scene.m_ShadowMapDescriptorSet};
 
-    cmd.BindDescriptorSets(lightingLayout, &frame.scene.m_SceneDataDescriptor, FL_SET_SCENE, 1);
-    cmd.BindDescriptorSets(lightingLayout, lightSets.data(), FL_SET_POINT_LIGHTS, lightSets.size());
-    cmd.BindDescriptorSets(lightingLayout, &m_PointLightShadowMapsDescriptorSet, FL_SET_POINT_LIGHT_SHADOWS, 1);
-    cmd.BindDescriptorSets(lightingLayout, &m_GBufferLightingDescriptorSet, FL_SET_PASS_LOCAL, 1);
+    cmd.BindDescriptorSets(lightingLayout, {&frame.scene.m_SceneDataDescriptor, 1}, FL_SET_SCENE);
+    cmd.BindDescriptorSets(lightingLayout, lightSets, FL_SET_POINT_LIGHTS);
+    cmd.BindDescriptorSets(lightingLayout, {&m_PointLightShadowMapsDescriptorSet, 1}, FL_SET_POINT_LIGHT_SHADOWS);
+    cmd.BindDescriptorSets(lightingLayout, {&m_GBufferLightingDescriptorSet, 1}, FL_SET_PASS_LOCAL);
     cmd.Draw(3);
     cmd.EndRendering();
 
@@ -1692,10 +1688,10 @@ void vk::backend::impl::ExecuteTransparentPass()
     renderingDesc.layerCount = 1;
     renderingDesc.viewMask = 0;
 
-    BeginRendering(*cmd.GetCommandBuffer(), renderingDesc);
+    cmd.BeginRendering(renderingDesc);
 
-    cmd.BindVertexBuffer(&m_VertexBuffer->GetBuffer());
-    cmd.BindIndexBuffer(&m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
+    cmd.BindVertexBuffer(m_VertexBuffer->GetBuffer());
+    cmd.BindIndexBuffer(m_IndexBuffer->GetBuffer(), VK_INDEX_TYPE_UINT32);
     cmd.BindPipeline(m_TransparentPipeline->GetPipeline());
 
     const VkViewport viewport{.x = 0.0f,
@@ -1714,7 +1710,7 @@ void vk::backend::impl::ExecuteTransparentPass()
                                                   frame.scene.m_SceneNodeTransformsDescriptor, m_PointLightsDescriptorSet,
                                                   frame.scene.m_ShadowMapDescriptorSet,        m_ShadowMapOffsetDescriptorSet,
                                                   m_PointLightShadowMapsDescriptorSet};
-    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets.data(), 0, descriptorSets.size());
+    cmd.BindDescriptorSets(m_OpaqueProgram->GetVkPipelineLayout(), descriptorSets, 0);
 
     for (const auto& drawItem : m_TransparentDrawItems)
     {

@@ -112,9 +112,9 @@ void FVkOverlayPass::Record(FVkCommandBuffer& cmd, uint32_t frameIndex)
 
     m_Buffers[frameIndex].Write(m_Geometry.data(), m_Geometry.size() * sizeof(OverlayVertex));
     cmd.BindPipeline(m_Pipeline->GetPipeline());
-    cmd.BindVertexBuffer(&m_Buffers[frameIndex].GetBuffer());
-    cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), &m_TexturesDescriptorSet, FL_SET_GLOBAL_TEXTURES, 1);
-    cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), &m_ShadowMapDescriptorSet, FL_SET_DIRECTIONAL_SHADOW, 1);
+    cmd.BindVertexBuffer(m_Buffers[frameIndex].GetBuffer());
+    cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), {&m_TexturesDescriptorSet, 1}, FL_SET_GLOBAL_TEXTURES);
+    cmd.BindDescriptorSets(m_Pipeline->GetPipelineLayout(), {&m_ShadowMapDescriptorSet, 1}, FL_SET_DIRECTIONAL_SHADOW);
     for (const auto& drawInfo : m_DrawInfos)
     {
         const auto& material = m_Materials[drawInfo.materialIdx];
