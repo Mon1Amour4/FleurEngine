@@ -8,8 +8,13 @@ find_package(Vulkan REQUIRED)
 add_executable(FleurVulkanBufferTests
     src/VulkanBufferTests.cpp
     src/VulkanTextureTests.cpp
+    src/VulkanCommandPoolTests.cpp
+    src/VulkanCommandBufferTests.cpp
     ../Engine/Fleur/Lux/Vulkan/FVkBuffer.cpp
     ../Engine/Fleur/Lux/Vulkan/FVkTexture.cpp
+    ../Engine/Fleur/Lux/Vulkan/FVkCommandPool.cpp
+    ../Engine/Fleur/Lux/Vulkan/FVkCommandBuffer.cpp
+    ../Engine/Fleur/Lux/Vulkan/FVkDynamicRendering.cpp
 )
 target_include_directories(FleurVulkanBufferTests PRIVATE ../Engine/Fleur/Lux/Vulkan ../Engine ../Engine/External/glm ${Vulkan_INCLUDE_DIRS})
 target_link_libraries(FleurVulkanBufferTests PRIVATE GTest::gtest_main)
