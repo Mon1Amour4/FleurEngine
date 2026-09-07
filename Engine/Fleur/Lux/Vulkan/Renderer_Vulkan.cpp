@@ -10,6 +10,7 @@
 #endif
 
 #include <chrono>
+#include <random>
 #include <utility>
 
 #include "PrivateVulkanImpl.hpp"
@@ -24,11 +25,8 @@ constexpr float kPointLightShadowNear = 0.1f;
 
 
 // ---------- backend ----------
-vk::backend::backend(bool enableValidation, void* pNativeHandle, Fleur::SRect& framebufferSize, Fleur::Graphics::SFLImageView& fallback,
-                     uint32_t maxPointLights, uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight,
-                     std::shared_ptr<spdlog::logger> logger)
-    : pImpl(std::make_unique<vk::backend::impl>(enableValidation, pNativeHandle, framebufferSize, fallback, maxPointLights, cascadeCount, directionalLight,
-                                                pointLight, std::move(logger)))
+vk::backend::backend(const SFLBackendSettings& settings)
+    : pImpl(std::make_unique<vk::backend::impl>(settings))
 {
 }
 vk::backend::~backend() = default;
@@ -206,26 +204,24 @@ void vk::backend::UpdatePointLight(const SFLPointLight* light, uint32_t lightCou
 
 // ---------- impl ----------
 // clang-format off
-vk::backend::impl::impl(bool enableValidation,
-                         void* pNativeHandle, Fleur::SRect& framebufferSize,
-                         Fleur::Graphics::SFLImageView& fallback, uint32_t maxPointLights, uint32_t cascadeCount,
-                         Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight,
-                         std::shared_ptr<spdlog::logger> logger)
+vk::backend::impl::impl(const SFLBackendSettings& settings)
     // clang-format on
-    : m_Logger(std::move(logger))
-    , m_PointLightShadowMaps(maxPointLights)
+    : m_Logger(std::move(settings.logger))
+    , m_PointLightShadowMaps(settings.maxPointLights)
 {
-    assert(maxPointLights > 0);
-    m_ShadowCascades.SetCascadeCount(cascadeCount);
-    m_DirectionalLightSampling = directionalLight;
-    m_PointLightSampling = pointLight;
-    m_MaxPointLights = std::min(maxPointLights, POINT_LIGHTS_CAPACITY);
+    assert(settings.maxPointLights > 0);
+    m_SSAOEnabled = settings.enableSSAO;
+    m_SSAOKernelsCount = Fleur::Math::max(SSAO_KERNEL_MAX_VECS, settings.ssaoKernelCount);
+    m_ShadowCascades.SetCascadeCount(settings.cascadeCount);
+    m_DirectionalLightSampling = settings.directionalLight;
+    m_PointLightSampling = settings.pointLight;
+    m_MaxPointLights = std::min(settings.maxPointLights, POINT_LIGHTS_CAPACITY);
     std::vector<const char*> validationLayers{"VK_LAYER_KHRONOS_validation"};
     std::vector<const char*> instanceExtensions{"VK_EXT_debug_utils", "VK_KHR_surface"};
 #if defined(FLEUR_PLATFORM_WIN)
     instanceExtensions.push_back("VK_KHR_win32_surface");
 #endif
-    m_Instance.Create(enableValidation, instanceExtensions, validationLayers, pNativeHandle);
+    m_Instance.Create(settings.enableValidation, instanceExtensions, validationLayers, settings.pNativeHandle);
 
     m_Swapchain = std::make_unique<FVkSwapchain>();
 
@@ -240,12 +236,14 @@ vk::backend::impl::impl(bool enableValidation,
 
     vk::LoadDebugUtilsDeviceFunctions(m_Device->GetLogicalDevice());
 
-    m_Swapchain->CreateSwapchain(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Instance.GetSurface(),
-                                 {framebufferSize.x, framebufferSize.y, framebufferSize.width, framebufferSize.height}, m_Device->GetPresentQueueFamilyIndex());
+    Fleur::SRect swapchainRect{settings.framebufferSize.x, settings.framebufferSize.y, settings.framebufferSize.width, settings.framebufferSize.height};
+    m_Swapchain->CreateSwapchain(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Instance.GetSurface(), swapchainRect,
+                                 m_Device->GetPresentQueueFamilyIndex());
     m_SwapchainImageLayouts.assign(m_Swapchain->GetSwapchainImageCount(), VK_IMAGE_LAYOUT_UNDEFINED);
 
     m_VertexBuffer = std::make_unique<FVkBuffer>();
     m_IndexBuffer = std::make_unique<FVkBuffer>();
+    m_SSAOKernels = std::make_unique<FVkBuffer>();
     m_PointLightsBuffer = std::make_unique<FVkBuffer>();
 
     m_MultisampledRenderTarget = std::make_unique<FVkMultisampler>();
@@ -259,7 +257,7 @@ vk::backend::impl::impl(bool enableValidation,
     m_ImmediateCommandPool = std::make_unique<FVkCommandPool>();
     m_ImmediateCommandPool->Init(m_Device->GetLogicalDevice(), VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, m_Device->GetGraphicsQueueFamilyIndex());
 
-    createFallbackTexture(fallback);
+    createFallbackTexture(settings.fallback);
 
     m_ImageSampler = createTextureSampler();
     m_Frames.resize(m_FramesInFlight);
@@ -279,14 +277,18 @@ vk::backend::impl::impl(bool enableValidation,
 
     createDepthAttachment(m_DepthRenderTarget, swapchainExtent, m_MultisampledRenderTarget->GetSamplesCount(), false, 1);
 
-    m_VertexBuffer->Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
-                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 1024u * 1024ul * 512ul, sizeof(Fleur::Graphics::SVertexData));
-    FL_CORE_INFO("[Vulkan][VertexLayout] model vertex buffer stride={}", sizeof(Fleur::Graphics::SVertexData));
+    m_VertexBuffer->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                         1024u * 1024ul * 512ul, sizeof(Fleur::Graphics::SVertexData));
+    SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(m_VertexBuffer->GetBuffer()), "m_VertexBuffer");
 
-    m_IndexBuffer->Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
-                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 1024u * 1024ul * 256ul, sizeof(uint32_t));
+    m_IndexBuffer->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                        1024u * 1024ul * 256ul, sizeof(uint32_t));
+    SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(m_IndexBuffer->GetBuffer()), "m_IndexBuffer");
 
-    m_PointLightsBuffer->Init(m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), m_Device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+    m_SSAOKernels->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                        SSAO_KERNEL_MAX_VECS * sizeof(vec3), sizeof(vec3));
+
+    m_PointLightsBuffer->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer,
                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, m_MaxPointLights * sizeof(SFLPointLight),
                               sizeof(SFLPointLight));
 
@@ -344,6 +346,12 @@ vk::backend::impl::impl(bool enableValidation,
 
     m_TextureSet = m_GlobalTexturesAllocator.allocate(m_Device->GetLogicalDevice(), m_GlobalTexturesDst, 1, nullptr);
     SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_DESCRIPTOR_SET, reinterpret_cast<uint64_t>(m_TextureSet), "m_TextureSet");
+
+    if (m_SSAOEnabled)
+    {
+        auto kernelVec = GenerateRandomSSAOKernels(m_SSAOKernelsCount);
+        m_SSAOKernels->Write(kernelVec.data(), kernelVec.size() * sizeof(vec3), 0);
+    }
 }
 
 vk::backend::impl::~impl()
@@ -769,7 +777,7 @@ void vk::backend::impl::destroyRenderFinishedSemaphores()
 }
 
 
-void vk::backend::impl::createFallbackTexture(Fleur::Graphics::SFLImageView& view)
+void vk::backend::impl::createFallbackTexture(const Fleur::Graphics::SFLImageView& view)
 {
     VkFormat format = m_Device->GetTextureFormat(view.channels);
     VkImageAspectFlagBits aspect = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -818,8 +826,8 @@ void vk::backend::impl::updateTextureDescriptorSet(VkDescriptorSet& set, uint32_
 }
 
 
-void vk::backend::impl::createTexture(Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
-                                      uint32_t layerCount)
+void vk::backend::impl::createTexture(const Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect,
+                                      uint32_t mipLevels, uint32_t layerCount)
 {
     if (mipLevels == 0)
         mipLevels = 1;
@@ -973,7 +981,7 @@ void vk::backend::impl::createDepthAttachment(FVkTexture& texture, VkExtent2D ex
     const VkFormat format = m_Device->GetDepthFormat();
     const FVkTextureDesc desc = FVkTextureDesc::DepthTarget(extent, format, samples, sampled, layerCount);
 
-    const FVkTextureContext textureContext{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()};
+    const FVkResourceContext textureContext = m_Device->GetResourceContext();
     texture.Create(textureContext, desc);
 
     TransitionTextureNow(uploadContext(), texture, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
@@ -1471,8 +1479,8 @@ void vk::backend::impl::drawModel(AssetID id, const Fleur::Mat4& modelTransform)
 
     memcpy(&matrices[2], &m_InstanceNodeTransforms[batch.globalNodeStartIdx], sizeof(Fleur::Mat4) * batch.nodeTransformCount);
 
-    uint32_t ssboCurrentIdx = frame.scene.m_SceneNodeTransformsStorageBuffer.Append(matrices.data(), matricesCount)
-                              / frame.scene.m_SceneNodeTransformsStorageBuffer.StrideBytes();
+    uint32_t ssboCurrentIdx =
+        frame.scene.m_SceneNodeTransformsStorageBuffer.Append(matrices.data(), matricesCount) / frame.scene.m_SceneNodeTransformsStorageBuffer.StrideBytes();
 
     for (size_t i = 0; i < batch.instancesCount; i++)
     {
@@ -1728,4 +1736,22 @@ void vk::backend::impl::ExecuteTransparentPass()
 
     cmd.EndRendering();
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
+}
+
+std::vector<vec3> vk::backend::impl::GenerateRandomSSAOKernels(uint32_t kernelCount)
+{
+    std::vector<vec3> dest{};
+    dest.reserve(kernelCount);
+
+    std::uniform_real_distribution<float> randomFloats(0.0, 1.0);  // random floats between [0.0, 1.0]
+    std::default_random_engine generator;
+    for (unsigned int i = 0; i < 64; ++i)
+    {
+        glm::vec3 sample(randomFloats(generator) * 2.0 - 1.0, randomFloats(generator) * 2.0 - 1.0, randomFloats(generator));
+        sample = glm::normalize(sample);
+        sample *= randomFloats(generator);
+        dest.push_back(sample);
+    }
+
+    return dest;
 }

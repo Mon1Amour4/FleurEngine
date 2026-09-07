@@ -120,7 +120,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
     createSkyboxSampler();
     // 5. Uniform Buffer
     m_UniformBuffer = std::make_unique<FVkBuffer>();
-    m_UniformBuffer->Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+    m_UniformBuffer->Init(device->GetResourceContext(), FVkAllocationCategory::Buffer,
                           VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, m_SizeOfUniformBuffer, m_SizeOfUniformBuffer);
     std::array<Fleur::Mat4, 2> initialMatrices = {Fleur::Mat4(1.0f), Fleur::Mat4(1.0f)};
     m_UniformBuffer->Write(initialMatrices.data(), m_SizeOfUniformBuffer);
@@ -128,7 +128,7 @@ void FVkSkybox::Create(const FVkDevice* device, const FVkSwapchain* swapchain, V
     createSkyboxDescriptorSet(imageView);
     // 7. VertexBuffer
     m_VertexBuffer = std::make_unique<FVkBuffer>();
-    m_VertexBuffer->Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+    m_VertexBuffer->Init(device->GetResourceContext(), FVkAllocationCategory::Buffer,
                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, m_VertexBufferSize, sizeof(Fleur::Vec3));
     // 8. Copy vertices to vertex buffer
     m_VertexBuffer->Write(m_Vertices, m_VertexBufferSize);

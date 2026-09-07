@@ -50,7 +50,7 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
         // Sampled as depth only, even when the chosen depth format also carries stencil.
         desc.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
 
-        const FVkTextureContext textureContext{m_Device, m_PhysicalDevice, &memoryTracker};
+        const FVkResourceContext textureContext{m_Device, m_PhysicalDevice, &memoryTracker};
         m_PointLightShadowMaps[index].Create(textureContext, desc);
 
         // Two lenses onto the same depth cube: the default one samples it as a cube in the
@@ -58,7 +58,7 @@ void PointLightShadowMap::Create(VkDevice device, VkPhysicalDevice physicalDevic
         m_ArrayImageViews[index] = m_PointLightShadowMaps[index].CreateView(VK_IMAGE_VIEW_TYPE_2D_ARRAY, kCubeLayers);
     }
 
-    m_MatricesBuffer.Init(m_Device, m_PhysicalDevice, memoryTracker, FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+    m_MatricesBuffer.Init({m_Device, m_PhysicalDevice, &memoryTracker}, FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                           sizeof(ShadowMatrices) * m_TextureCount, sizeof(ShadowMatrices));
 }
 

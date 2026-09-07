@@ -6,14 +6,7 @@
 
 #include "FVkMemoryTracker.h"
 
-// Device handles a texture needs in order to allocate. Non-owning: the caller keeps
-// the device and the tracker alive for as long as the texture exists.
-struct FVkTextureContext
-{
-    VkDevice device{VK_NULL_HANDLE};
-    VkPhysicalDevice physicalDevice{VK_NULL_HANDLE};
-    FVkMemoryTracker* memoryTracker{nullptr};
-};
+#include "FVkResourceContext.h"
 
 // Everything vkCreateImage needs, in engine terms. Build one with a named constructor
 // below, then adjust the single field where a call site genuinely differs — the
@@ -55,11 +48,11 @@ struct FVkTextureDesc
 
 class FVkTexture;
 
-// The one-shot transfer plumbing an upload needs on top of FVkTextureContext. Kept as a
+// The one-shot transfer plumbing an upload needs on top of FVkResourceContext. Kept as a
 // separate struct because render targets never upload and should not have to carry a queue.
 struct FVkUploadContext
 {
-    FVkTextureContext resources{};
+    FVkResourceContext resources{};
     VkCommandPool commandPool{VK_NULL_HANDLE};
     VkQueue queue{VK_NULL_HANDLE};
 };
@@ -87,7 +80,7 @@ public:
 
     // Creates image, memory and default view, or cleans up and throws.
     // GPU use of the previous image must have finished before replacing it.
-    void Create(const FVkTextureContext& context, const FVkTextureDesc& desc);
+    void Create(const FVkResourceContext& context, const FVkTextureDesc& desc);
 
     // Rebuilds image and default view at a new size; contents and extra views are lost.
     // Requires a created texture with no GPU work pending; layout becomes UNDEFINED.
@@ -145,7 +138,7 @@ private:
     // What the image was built from. Kept whole so Recreate does not have to be told
     // again, and so barriers and views derive their aspect, mip and layer counts from the
     // same place the image did.
-    FVkTextureContext m_Context{};
+    FVkResourceContext m_Context{};
     FVkTextureDesc m_Desc{};
 
     VkImage m_Image{VK_NULL_HANDLE};

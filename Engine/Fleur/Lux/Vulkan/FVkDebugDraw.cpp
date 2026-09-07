@@ -40,15 +40,15 @@ void FVkDebugDraw::Create(const FVkDevice* device, const FVkSwapchain* swapchain
     for (size_t i = 0; i < frameCount; i++)
     {
         FVkBuffer& lineBuffer = m_LineBuffers.emplace_back();
-        lineBuffer.Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+        lineBuffer.Init(device->GetResourceContext(), FVkAllocationCategory::Buffer,
                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, kVertexBufferSize, kVertexBufferStride);
 
         FVkBuffer& pointBuffer = m_PointBuffers.emplace_back();
-        pointBuffer.Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+        pointBuffer.Init(device->GetResourceContext(), FVkAllocationCategory::Buffer,
                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, kVertexBufferSize, kVertexBufferStride);
 
         FVkBuffer& geometryBuffer = m_GeometryBuffers.emplace_back();
-        geometryBuffer.Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+        geometryBuffer.Init(device->GetResourceContext(), FVkAllocationCategory::Buffer,
                             VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sizeof(GeometryVertex) * kMaxVertsPerFrame,
                             sizeof(GeometryVertex));
     }

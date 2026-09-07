@@ -81,6 +81,11 @@ public:
 
     [[nodiscard]] static std::unique_ptr<FVkDevice> CreateSuitableDevice(VkInstance instance, SDeviceInfo& deviceInfo);
 
+    [[nodiscard]] FVkResourceContext GetResourceContext() const
+    {
+        return {m_Device, m_PhysicalDevice, &GetMemoryTracker()};
+    }
+
     inline VkDevice GetLogicalDevice() const
     {
         return m_Device;

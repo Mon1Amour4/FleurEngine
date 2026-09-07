@@ -33,6 +33,7 @@ SET(PROJECT_HEADERS
     FVkDrawList.h
     FVkDynamicRendering.h
     FVkGBuffer.h
+    FVkResourceContext.h
     FVkOverlayPass.h
     ShadowMapOffsetTexture.h
     PointLightShadowMap.h

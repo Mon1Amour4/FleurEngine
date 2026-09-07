@@ -42,6 +42,9 @@ public:
         uint32_t cascadeCount = 5;
         Fleur::Graphics::LightSampling directionalLightSampling = Fleur::Graphics::LightSampling::Default;
         Fleur::Graphics::LightSampling pointLightSampling = Fleur::Graphics::LightSampling::Default;
+
+        bool enableSSAO{false};
+        uint32_t ssaoKernelVecs{32};
     };
 
     void Init(ApplicationBootSettings& settings);

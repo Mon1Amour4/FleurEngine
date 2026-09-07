@@ -21,7 +21,7 @@ void FVkMultisampler::Init(VkDevice device, VkPhysicalDevice physicalDevice, FVk
     if (desiredSampleCount <= m_MSAASamples)
         m_MSAASamples = desiredSampleCount;
 
-    const FVkTextureContext textureContext{m_Device, m_PhysicalDevice, &memoryTracker};
+    const FVkResourceContext textureContext{m_Device, m_PhysicalDevice, &memoryTracker};
     m_Texture.Create(textureContext, FVkTextureDesc::TransientColorTarget(VkExtent2D{width, height}, format, m_MSAASamples));
 }
 

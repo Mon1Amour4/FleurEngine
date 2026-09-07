@@ -33,7 +33,7 @@ void FVkSingleTimeCommandBuffer::Submit(VkQueue) {}
 class VulkanTexture : public testing::Test {
 protected:
     FVkMemoryTracker tracker;
-    FVkTextureContext context{reinterpret_cast<VkDevice>(1), VK_NULL_HANDLE, &tracker};
+    FVkResourceContext context{reinterpret_cast<VkDevice>(1), VK_NULL_HANDLE, &tracker};
     FVkTextureDesc desc = FVkTextureDesc::Sampled({8, 8}, VK_FORMAT_R8G8B8A8_UNORM);
     void SetUp() override { images = views = 0; viewResult = bindResult = VK_SUCCESS; }
     void TearDown() override { EXPECT_EQ(images, 0); EXPECT_EQ(views, 0); }

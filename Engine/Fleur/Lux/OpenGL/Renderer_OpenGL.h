@@ -19,9 +19,7 @@ struct backend : public Fleur::Graphics::IRenderer
 {
     struct impl;
 
-    backend(bool enableValidation, void* pNativeHandle, Fleur::SRect& framebufferSize, SFLImageView& fallback, uint32_t maxPointLights,
-            uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight,
-            std::shared_ptr<spdlog::logger> logger);
+    backend(const SFLBackendSettings& settings);
     virtual ~backend() override;
 
     void CreatePass(EFLPassKind kind, SFLShaderStages shaderStages) override;

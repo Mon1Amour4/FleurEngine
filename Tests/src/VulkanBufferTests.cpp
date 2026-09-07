@@ -32,7 +32,7 @@ protected:
     std::array<unsigned char, 16> data{};
     void SetUp() override {
         bytes.fill(0); data.fill(42); mapCalls = 0; mapResult = VK_SUCCESS; allocationFails = false;
-        buffer.Init(reinterpret_cast<VkDevice>(1), VK_NULL_HANDLE, tracker,
+        buffer.Init({reinterpret_cast<VkDevice>(1), VK_NULL_HANDLE, &tracker},
                     FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 64, 4);
     }
     void TearDown() override { allocationFails = false; }
@@ -93,13 +93,13 @@ TEST_F(VulkanBuffer, RejectsNullData) {
 }
 TEST_F(VulkanBuffer, InitRejectsNullDevice) {
     FVkBuffer empty;
-    EXPECT_THROW(empty.Init(VK_NULL_HANDLE, VK_NULL_HANDLE, tracker, FVkAllocationCategory::Buffer,
+    EXPECT_THROW(empty.Init({VK_NULL_HANDLE, VK_NULL_HANDLE, &tracker}, FVkAllocationCategory::Buffer,
                             VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 64, 4), std::invalid_argument);
 }
 TEST_F(VulkanBuffer, InitReportsAllocationFailure) {
     FVkBuffer empty;
     allocationFails = true;
-    EXPECT_THROW(empty.Init(reinterpret_cast<VkDevice>(1), VK_NULL_HANDLE, tracker, FVkAllocationCategory::Buffer,
+    EXPECT_THROW(empty.Init({reinterpret_cast<VkDevice>(1), VK_NULL_HANDLE, &tracker}, FVkAllocationCategory::Buffer,
                             VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 64, 4), std::runtime_error);
     EXPECT_EQ(empty.GetBuffer(), VK_NULL_HANDLE);
 }

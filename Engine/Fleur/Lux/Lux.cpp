@@ -31,12 +31,13 @@ void Renderer::OnInit()
 {
 }  // the backend is created on demand via SetBackend (runtime-selected)
 
-void Renderer::Initialize(Fleur::Graphics::EGraphicsAPI api)
+void Renderer::Initialize(const Fleur::Graphics::SFLBackendSettings& settings, Fleur::Graphics::EGraphicsAPI api)
 {
     if (m_Backend)
         return;
 
     m_Api = api;
+    m_Settings = settings;
     initBackend();
 }
 
@@ -53,24 +54,12 @@ void Renderer::SetBackend(Fleur::Graphics::EGraphicsAPI api)
 
 void Renderer::initBackend()
 {
-    Fleur::Application& application = Fleur::Application::instance();
-    auto assetsManager = Fleur::ServiceLocator::instance().GetService<Fleur::AssetsManager>();
     FL_CORE_ASSERT(m_ShaderRegistry, "Renderer shader registry was not initialized");
 
-    auto fallbackAsset = assetsManager->Get<Fleur::Graphics::Image2D>("wall_placeholder2.png");
-    Fleur::Graphics::SFLImageView fallbackView = fallbackAsset.obj->GetView();
-    fallbackView.ID = fallbackAsset.handle.id;
-
-    Fleur::SRect framebufferSize = application.GetWindow().GetFramebufferSize();
-    void* window = application.GetWindow().GetNativeHandle();
-    bool validation = true;
-
     if (m_Api == Fleur::Graphics::EGraphicsAPI::OpenGL)
-        m_Backend = new gl::backend(validation, window, framebufferSize, fallbackView, m_MaxPointLights, m_CascadeCount, m_DirectionalLightSampling,
-                                    m_PointLightSampling, Fleur::Log::GetCoreLogger());
+        m_Backend = new gl::backend(m_Settings);
     else
-        m_Backend = new vk::backend(validation, window, framebufferSize, fallbackView, m_MaxPointLights, m_CascadeCount, m_DirectionalLightSampling,
-                                    m_PointLightSampling, Fleur::Log::GetCoreLogger());
+        m_Backend = new vk::backend(m_Settings);
 
     m_Backend->SetShaderRegistry(*m_ShaderRegistry);
     // TEMP_DEBUG_F4_NORMAL_MAP: keep backend state aligned with the frontend default.

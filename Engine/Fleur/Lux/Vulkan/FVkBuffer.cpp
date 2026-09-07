@@ -72,10 +72,12 @@ void FVkBuffer::Destroy()
     m_MemoryUsage = 0;
 }
 
-void FVkBuffer::Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, FVkAllocationCategory category,
+void FVkBuffer::Init(const FVkResourceContext& context, FVkAllocationCategory category,
                      VkBufferUsageFlags usage, VkDeviceSize sizeBytes, VkDeviceSize strideSize)
 {
-    (void)physicalDevice;
+    const VkDevice device = context.device;
+    if (context.memoryTracker == nullptr)
+        throw std::invalid_argument("FVkBuffer::Init: null memory tracker");
     if (device == VK_NULL_HANDLE)
         throw std::invalid_argument("FVkBuffer::Init: null device");
     if (sizeBytes == 0 || sizeBytes > std::numeric_limits<size_t>::max())
@@ -84,7 +86,7 @@ void FVkBuffer::Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemory
         throw std::invalid_argument("FVkBuffer: invalid element stride");
     Destroy();
     m_Device = device;
-    m_MemoryTracker = &memoryTracker;
+    m_MemoryTracker = context.memoryTracker;
     m_SizeBytes = sizeBytes;
     m_StrideSizeBytes = strideSize;
 

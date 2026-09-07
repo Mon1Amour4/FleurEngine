@@ -22,6 +22,8 @@ int APIENTRY FleurMain(HINSTANCE hInst, HINSTANCE hInstPrev, PSTR cmdline, int c
     settings.WindowProperties.x = 100;
     settings.WindowProperties.y = 100;
     settings.WindowProperties.CanFullscreen = false;
+    settings.ssaoKernelVecs = 24;
+    settings.enableSSAO = true;
 
     settings.maxPointLights = 100;
     settings.directionalLightSampling = Fleur::Graphics::LightSampling::NoiseTexture;

@@ -2,7 +2,6 @@
 
 #pragma region Includes& Definitions
 
-#include <Fleur/Log.h>
 #include <vulkan/vulkan.h>
 
 #include <Fleur/Math/Math.hpp>
@@ -86,9 +85,8 @@ constexpr uint32_t POINT_LIGHTS_CAPACITY = FL_MAX_POINT_LIGHTS;
 // allocated from. Binding flags are part of layout compatibility, so the two must agree
 // exactly or vkCmdBindDescriptorSets rejects the set — hence one constant, read by both.
 // The set index itself lives in shared/constants.h, since the shaders need it too.
-constexpr VkDescriptorBindingFlags kGlobalTexturesBindingFlags = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
-                                                                | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
-                                                                | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+constexpr VkDescriptorBindingFlags kGlobalTexturesBindingFlags =
+    VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
 
 #pragma endregion
 
@@ -96,9 +94,7 @@ namespace vk
 {
 struct backend::impl
 {
-    impl(bool enableValidation, void* pNativeHandle, Fleur::SRect& framebufferSize, Fleur::Graphics::SFLImageView& fallback, uint32_t maxPointLights,
-         uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight,
-         std::shared_ptr<spdlog::logger> logger);
+    impl(const SFLBackendSettings& settings);
     ~impl();
 
     std::shared_ptr<spdlog::logger> m_Logger;
@@ -165,6 +161,7 @@ struct backend::impl
 
     std::unique_ptr<FVkBuffer> m_VertexBuffer;
     std::unique_ptr<FVkBuffer> m_IndexBuffer;
+    std::unique_ptr<FVkBuffer> m_SSAOKernels;
 
     std::vector<Fleur::Mat4> m_InstanceNodeTransforms;
 
@@ -207,18 +204,16 @@ struct backend::impl
 
     uint32_t m_FallbackTextureIdx;
     std::unique_ptr<FVkTexture> m_FallbackCubemapTexture;
-    void createFallbackTexture(Fleur::Graphics::SFLImageView& pInfo);
+    void createFallbackTexture(const Fleur::Graphics::SFLImageView& pInfo);
 
     std::unique_ptr<FVkMultisampler> m_MultisampledRenderTarget;
 
     FVkUploadContext uploadContext()
     {
-        return FVkUploadContext{{m_Device->GetLogicalDevice(), m_Device->GetPhysicalDevice(), &m_Device->GetMemoryTracker()},
-                                m_ImmediateCommandPool->GetCommandPool(),
-                                m_Device->GetGraphicsQueue()};
+        return FVkUploadContext{m_Device->GetResourceContext(), m_ImmediateCommandPool->GetCommandPool(), m_Device->GetGraphicsQueue()};
     }
 
-    void createTexture(Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
+    void createTexture(const Fleur::Graphics::SFLImageView& view, FVkTexture& texture, VkFormat format, VkImageAspectFlags aspect, uint32_t mipLevels,
                        uint32_t layerCount);
 
     FVkTexture m_DepthRenderTarget;
@@ -317,6 +312,11 @@ struct backend::impl
     void ExecuteLightingPass();
     // Forward pass for blended geometry, drawn on top of the lit image.
     void ExecuteTransparentPass();
+
+    // SSAO
+    bool m_SSAOEnabled{false};
+    uint32_t m_SSAOKernelsCount{0};
+    std::vector<vec3> GenerateRandomSSAOKernels(uint32_t kernelCount);
 };
 
 

@@ -72,4 +72,7 @@
 
 #define NULL_MATERIAL_IDX 0xFFFFFFFF
 
+// Maximum SSAO Kernel vectors
+#define SSAO_KERNEL_MAX_VECS 128
+
 #endif

@@ -127,7 +127,7 @@ FVkTextureDesc FVkTextureDesc::Volume(VkExtent3D extent, VkFormat format)
     return desc;
 }
 
-void FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDesc& desc)
+void FVkTexture::Create(const FVkResourceContext& context, const FVkTextureDesc& desc)
 {
     if (context.device == VK_NULL_HANDLE || context.memoryTracker == nullptr)
         throw std::invalid_argument("FVkTexture::Create: invalid resource context");
@@ -177,7 +177,7 @@ void FVkTexture::Create(const FVkTextureContext& context, const FVkTextureDesc& 
 void FVkTexture::Recreate(VkExtent3D extent)
 {
     // Create destroys first, which clears both of these, so take copies before it runs.
-    const FVkTextureContext context = m_Context;
+    const FVkResourceContext context = m_Context;
     FVkTextureDesc desc = m_Desc;
     desc.extent = extent;
 
@@ -275,7 +275,7 @@ void UploadTexture(const FVkUploadContext& context, FVkTexture& texture, const F
     const VkDeviceSize layerSize = dataSize / desc.layerCount;
 
     FVkBuffer stagingBuffer{};
-    stagingBuffer.Init(context.resources.device, context.resources.physicalDevice, *context.resources.memoryTracker, FVkAllocationCategory::Staging,
+    stagingBuffer.Init(context.resources, FVkAllocationCategory::Staging,
                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT, dataSize, layerSize);
     stagingBuffer.Write(data, dataSize);
 

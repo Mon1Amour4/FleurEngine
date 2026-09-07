@@ -30,16 +30,13 @@ struct backend : public Fleur::Graphics::IRenderer
     virtual void CreateFloor(AssetID texture, SFLShaderStages shaderStages, float height = 0.0f) override;
     virtual void SetFloor(AssetID texture, float height) override;
 
-    backend(bool enableValidation, void* pNativeHandle, Fleur::SRect& framebufferSize, SFLImageView& fallback, uint32_t maxPointLights,
-            uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight,
-            std::shared_ptr<spdlog::logger> logger);
+    backend(const SFLBackendSettings& settings);
 
     void StartResize() override;
     void EndResize(Fleur::SRect& rect) override;
     void SetShaderRegistry(const ShaderRegistry& shaders) override;
     void SetShadowSceneBounds(const Fleur::Graphics::BoundingBox& bounds) override;
-    void SetShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight,
-                           Fleur::Graphics::LightSampling pointLight) override;
+    void SetShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight) override;
     // TEMP_DEBUG_F4_NORMAL_MAP: temporary normal-map debug toggle.
     void SetNormalMappingEnabled(bool enabled) override;
 

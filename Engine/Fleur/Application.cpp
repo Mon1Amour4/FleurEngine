@@ -1,15 +1,15 @@
 #include "Application.h"
 
+#include <utility>
+
 #include "Events/EventVisitor.h"
 #include "FileSystem/FileSystem.h"
 #include "KeyCodes.h"
+#include "LightingSystem.h"
 #include "Lux/Lux.h"
 #include "Lux/Toolchain.h"
-#include "LightingSystem.h"
 #include "Scene/Scene.h"
 #include "ThreadPool.h"
-
-#include <utility>
 
 using Texture = Fleur::Graphics::Texture;
 using Image2D = Fleur::Graphics::Image2D;
@@ -178,17 +178,33 @@ void Fleur::Application::Init(ApplicationBootSettings& settings)
     auto assetsManager = ServiceLocator::instance().Register<Fleur::AssetsManager>();
     assetsManager.value()->OnInit();
 
-    for (const auto& shaderFile : fileSystem.value()->ScanShaders())
-        assetsManager.value()->LoadShader(shaderFile.name, shaderFile.path);
+    for (const auto& shaderFile : fileSystem.value()->ScanShaders()) assetsManager.value()->LoadShader(shaderFile.name, shaderFile.path);
 
     assetsManager.value()->LoadImage("Placeholders/wall_placeholder2.png");
 
     auto renderer = ServiceLocator::instance().Register<Renderer>();
     renderer.value()->Init();
     renderer.value()->SetShaderRegistry(assetsManager.value()->GetShaderRegistry());
-    renderer.value()->SetMaxPointLights(settings.maxPointLights);
-    renderer.value()->SetShadowSettings(settings.cascadeCount, settings.directionalLightSampling, settings.pointLightSampling);
-    renderer.value()->Initialize(settings.Renderer);
+
+    Fleur::Application& application = Fleur::Application::instance();
+    auto fallbackAsset = assetsManager->get()->Get<Fleur::Graphics::Image2D>("wall_placeholder2.png");
+    Fleur::Graphics::SFLImageView fallbackView = fallbackAsset.obj->GetView();
+    Fleur::SRect framebufferSize = application.GetWindow().GetFramebufferSize();
+    void* window = application.GetWindow().GetNativeHandle();
+    Fleur::Graphics::SFLBackendSettings rendererSettings{true,
+                                                         window,
+                                                         framebufferSize,
+                                                         fallbackView,
+                                                         settings.maxPointLights,
+                                                         settings.cascadeCount,
+                                                         settings.directionalLightSampling,
+                                                         settings.pointLightSampling,
+                                                         Fleur::Log::GetCoreLogger(),
+                                                         settings.enableSSAO,
+                                                         settings.ssaoKernelVecs};
+
+    renderer.value()->Initialize(rendererSettings, settings.Renderer);
+
     renderer.value()->SetVSync(settings.Vsync);
 
     m_LightingSystem = std::make_unique<Fleur::Graphics::LightingSystem>(settings.maxPointLights);

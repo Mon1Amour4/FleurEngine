@@ -11,17 +11,17 @@ void FVkFrame::Init(const FVkFrameContext& context)
     assert(context.device != VK_NULL_HANDLE);
     assert(context.memoryTracker != nullptr);
 
-    FVkMemoryTracker& memoryTracker = *context.memoryTracker;
+    const FVkResourceContext resources{context.device, context.physicalDevice, context.memoryTracker};
 
-    scene.m_SceneNodeTransformsStorageBuffer.Init(context.device, context.physicalDevice, memoryTracker, FVkAllocationCategory::Buffer,
+    scene.m_SceneNodeTransformsStorageBuffer.Init(resources, FVkAllocationCategory::Buffer,
                                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                                   FL_MAX_NODE_TRANSFORMS * sizeof(Fleur::Mat4) + sizeof(Fleur::Mat4), sizeof(Fleur::Mat4));
 
-    scene.m_DirectionalShadowMatricesBuffer.Init(context.device, context.physicalDevice, memoryTracker, FVkAllocationCategory::Buffer,
+    scene.m_DirectionalShadowMatricesBuffer.Init(resources, FVkAllocationCategory::Buffer,
                                                  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sizeof(DirectionalShadowMatrices),
                                                  sizeof(Fleur::Mat4));
 
-    scene.m_SceneDataBuffer.Init(context.device, context.physicalDevice, memoryTracker, FVkAllocationCategory::Buffer,
+    scene.m_SceneDataBuffer.Init(resources, FVkAllocationCategory::Buffer,
                                  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sizeof(Fleur::Graphics::SFLSceneDataUBO),
                                  sizeof(Fleur::Mat4));
 

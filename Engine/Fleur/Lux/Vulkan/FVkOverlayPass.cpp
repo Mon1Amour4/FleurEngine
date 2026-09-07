@@ -23,7 +23,7 @@ void FVkOverlayPass::Create(const FVkDevice* device, const FVkSwapchain* swapcha
     for (size_t i = 0; i < framesInFlight; i++)
     {
         FVkBuffer& buffer = m_Buffers.emplace_back();
-        buffer.Init(m_Device, m_PhysicalDevice, device->GetMemoryTracker(), FVkAllocationCategory::Buffer,
+        buffer.Init(device->GetResourceContext(), FVkAllocationCategory::Buffer,
                     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sizeof(OverlayVertex) * kMaxVertsPerFrame, sizeof(OverlayVertex));
     }
 

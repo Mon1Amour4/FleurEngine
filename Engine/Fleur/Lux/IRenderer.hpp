@@ -1,17 +1,36 @@
 #pragma once
 
+#include <Fleur/Log.h>
+
+#include <string_view>
+
 #include "../WindowPrimitives.hpp"
 #include "Graphics.hpp"
 #include "RenderViews.hpp"
 #include "Shader.h"
 #include "glm/glm.hpp"
 
-#include <string_view>
-
 namespace Fleur::Graphics
 {
 
 #pragma region Structs&Enums
+
+struct SFLBackendSettings
+{
+    // Owned by value: the renderer keeps a copy so it can recreate a backend after the caller's locals are gone.
+    bool enableValidation;
+    void* pNativeHandle;
+    Fleur::SRect framebufferSize;
+    SFLImageView fallback;
+    uint32_t maxPointLights;
+    uint32_t cascadeCount;
+    Fleur::Graphics::LightSampling directionalLight;
+    Fleur::Graphics::LightSampling pointLight;
+    std::shared_ptr<spdlog::logger> logger;
+
+    bool enableSSAO;
+    int32_t ssaoKernelCount;
+};
 
 enum class EFLPassKind
 {
@@ -57,8 +76,7 @@ struct IRenderer
     virtual void EndResize(Fleur::SRect& rect) = 0;
     virtual void SetShaderRegistry(const Fleur::Graphics::ShaderRegistry& shaders) = 0;
     virtual void SetShadowSceneBounds(const Fleur::Graphics::BoundingBox& bounds) = 0;
-    virtual void SetShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight,
-                                   Fleur::Graphics::LightSampling pointLight) = 0;
+    virtual void SetShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight) = 0;
     // TEMP_DEBUG_F4_NORMAL_MAP: temporary normal-map debug toggle.
     virtual void SetNormalMappingEnabled(bool enabled) = 0;
 

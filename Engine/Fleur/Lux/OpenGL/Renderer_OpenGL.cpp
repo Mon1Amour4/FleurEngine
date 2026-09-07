@@ -107,11 +107,8 @@ GLuint compileProgram(const char* vs, const char* fs, const std::shared_ptr<spdl
 }  // namespace
 
 // ---------- backend (public shim) ----------
-gl::backend::backend(bool enableValidation, void* pNativeHandle, Fleur::SRect& framebufferSize, SFLImageView& fallback, uint32_t maxPointLights,
-                     uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight,
-                     std::shared_ptr<spdlog::logger> logger)
-    : pImpl(new gl::backend::impl(enableValidation, pNativeHandle, framebufferSize, fallback, maxPointLights, cascadeCount,
-                                  directionalLight, pointLight, std::move(logger)))
+gl::backend::backend(const SFLBackendSettings& settings)
+    : pImpl(new gl::backend::impl(settings))
 {
 }
 gl::backend::~backend()
@@ -200,24 +197,22 @@ void gl::backend::EndResize(Fleur::SRect& rect)
 }
 
 // ---------- impl ----------
-gl::backend::impl::impl(bool /*enableValidation*/, void* pNativeHandle, Fleur::SRect& framebufferSize, SFLImageView& fallback, uint32_t maxPointLights,
-                        uint32_t /*cascadeCount*/, Fleur::Graphics::LightSampling /*directionalLight*/, Fleur::Graphics::LightSampling /*pointLight*/,
-                        std::shared_ptr<spdlog::logger> logger)
-    : m_Logger(std::move(logger))
+gl::backend::impl::impl(const SFLBackendSettings& settings)
+    : m_Logger(settings.logger)
 {
-    m_MaxPointLights = maxPointLights;
-    m_Width = framebufferSize.width;
-    m_Height = framebufferSize.height;
-    m_FallbackTexture = fallback.ID;
+    m_MaxPointLights = settings.maxPointLights;
+    m_Width = settings.framebufferSize.width;
+    m_Height = settings.framebufferSize.height;
+    m_FallbackTexture = settings.fallback.ID;
 
-    createContext(pNativeHandle);
+    createContext(settings.pNativeHandle);
 
     glViewport(0, 0, m_Width, m_Height);
     glEnable(GL_DEPTH_TEST);
 
     createGeometry();
 
-    m_TextureMap[m_FallbackTexture] = createTexture(fallback);
+    m_TextureMap[m_FallbackTexture] = createTexture(settings.fallback);
 }
 
 gl::backend::impl::~impl()

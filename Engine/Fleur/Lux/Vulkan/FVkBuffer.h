@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 
 #include "FVkMemoryTracker.h"
+#include "FVkResourceContext.h"
 
 class FVkBuffer
 {
@@ -18,7 +19,7 @@ public:
     void Destroy();
 
     // Creates a usable buffer or throws; device and tracker must outlive it.
-    void Init(VkDevice device, VkPhysicalDevice physicalDevice, FVkMemoryTracker& memoryTracker, FVkAllocationCategory category,
+    void Init(const FVkResourceContext& context, FVkAllocationCategory category,
               VkBufferUsageFlags usage, VkDeviceSize sizeBytes, VkDeviceSize strideSize);
 
     // Writes bytes at an offset; extends the cursor if needed.

@@ -40,6 +40,6 @@ void FVkGBuffer::createTexture(FVkTexture& texture, VkFormat format)
     // Written as an attachment by the G-buffer pass, read back by the lighting pass.
     const FVkTextureDesc desc = FVkTextureDesc::ColorTarget({m_Width, m_Height}, format, VK_SAMPLE_COUNT_1_BIT, true);
 
-    const FVkTextureContext textureContext{m_Device, m_PhysicalDevice, &m_MemoryTracker};
+    const FVkResourceContext textureContext{m_Device, m_PhysicalDevice, &m_MemoryTracker};
     texture.Create(textureContext, desc);
 }

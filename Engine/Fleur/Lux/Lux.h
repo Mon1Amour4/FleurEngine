@@ -64,8 +64,7 @@ public:
     // Frame (immediate-mode).
     [[nodiscard]] bool BeginFrame(const Fleur::Graphics::RenderFrameData& frameData);
     void Draw(Fleur::Graphics::AssetID model, const Fleur::Mat4& transform);
-    void RegisterShadowInstance(Fleur::Graphics::AssetID model, const Fleur::Mat4& transform,
-                                const Fleur::Graphics::BoundingBox& localBounds);
+    void RegisterShadowInstance(Fleur::Graphics::AssetID model, const Fleur::Mat4& transform, const Fleur::Graphics::BoundingBox& localBounds);
     void SetFloor(Fleur::Graphics::AssetID texture, float height);
     void EndFrame();
     void OverlayQuad(Fleur::Vec2 a, Fleur::Vec2 b, Fleur::Vec2 c, Fleur::Vec2 d, Fleur::Graphics::Color color);
@@ -96,7 +95,7 @@ public:
     }
 
     // Runtime backend selection / live switching (all backends are compiled in).
-    void Initialize(Fleur::Graphics::EGraphicsAPI api);
+    void Initialize(const Fleur::Graphics::SFLBackendSettings& settings, Fleur::Graphics::EGraphicsAPI api);
     void SetBackend(Fleur::Graphics::EGraphicsAPI api);
     void SetShaderRegistry(const Fleur::Graphics::ShaderRegistry& shaders)
     {
@@ -109,20 +108,19 @@ public:
     }
     void SetMaxPointLights(uint32_t maxPointLights)
     {
-        m_MaxPointLights = maxPointLights;
+        m_Settings.maxPointLights = maxPointLights;
     }
-    void SetShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight,
-                           Fleur::Graphics::LightSampling pointLight)
+    void SetShadowSettings(uint32_t cascadeCount, Fleur::Graphics::LightSampling directionalLight, Fleur::Graphics::LightSampling pointLight)
     {
-        m_CascadeCount = cascadeCount;
-        m_DirectionalLightSampling = directionalLight;
-        m_PointLightSampling = pointLight;
+        m_Settings.cascadeCount = cascadeCount;
+        m_Settings.directionalLight = directionalLight;
+        m_Settings.pointLight = pointLight;
         if (m_Backend)
-            m_Backend->SetShadowSettings(m_CascadeCount, m_DirectionalLightSampling, m_PointLightSampling);
+            m_Backend->SetShadowSettings(m_Settings.cascadeCount, m_Settings.directionalLight, m_Settings.pointLight);
     }
     uint32_t GetMaxPointLights() const
     {
-        return m_MaxPointLights;
+        return m_Settings.maxPointLights;
     }
     Fleur::Graphics::EGraphicsAPI GetBackendApi() const
     {
@@ -145,6 +143,8 @@ private:
     void initBackend();
     void InitializePipelines();
 
+    // Kept so SetBackend() can rebuild a backend without the caller re-supplying them.
+    Fleur::Graphics::SFLBackendSettings m_Settings{.maxPointLights = 128, .cascadeCount = 5};
     Fleur::Graphics::IRenderer* m_Backend{nullptr};
     Fleur::Graphics::EGraphicsAPI m_Api{Fleur::Graphics::EGraphicsAPI::Vulkan};
     bool m_Vsync{true};
@@ -152,10 +152,6 @@ private:
     int32_t m_ShadowMapPreviewLayer{-1};
     // TEMP_DEBUG_F4_NORMAL_MAP: remove with ToggleNormalMapping after debugging.
     bool m_NormalMappingEnabled{true};
-    uint32_t m_MaxPointLights{128};
-    uint32_t m_CascadeCount{5};
-    Fleur::Graphics::LightSampling m_DirectionalLightSampling{Fleur::Graphics::LightSampling::Default};
-    Fleur::Graphics::LightSampling m_PointLightSampling{Fleur::Graphics::LightSampling::Default};
     const Fleur::Graphics::ShaderRegistry* m_ShaderRegistry{nullptr};
     Fleur::Graphics::BoundingBox m_ShadowSceneBounds{};
     bool m_HasShadowSceneBounds{false};
