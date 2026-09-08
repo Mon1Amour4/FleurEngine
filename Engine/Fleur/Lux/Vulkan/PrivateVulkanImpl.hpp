@@ -151,6 +151,7 @@ struct backend::impl
     FVkShaderProgram* m_ShadowProgram{nullptr};
     FVkShaderProgram* m_GBufferProgram{nullptr};
     FVkShaderProgram* m_DeferredLightingProgram{nullptr};
+    FVkShaderProgram* m_SSAOProgram{nullptr};
     FVkFrame& GetCurrentFrame()
     {
         return m_Frames[m_CurrentFrame];
@@ -314,9 +315,14 @@ struct backend::impl
     void ExecuteTransparentPass();
 
     // SSAO
+    vk::abstraction::DescriptorAllocator m_SSAOAllocator;
+    VkDescriptorSet m_SSAODescriptorSet;
     bool m_SSAOEnabled{false};
     uint32_t m_SSAOKernelsCount{0};
-    std::vector<vec3> GenerateRandomSSAOKernels(uint32_t kernelCount);
+    std::vector<vec4> GenerateRandomSSAOKernels(uint32_t kernelCount);
+    FVkTexture m_SSAORenderTarget;
+    FVkPipeline* m_SSAOPipeline{nullptr};
+    void ExecuteSSAOPass();
 };
 
 

@@ -60,4 +60,9 @@ struct SFLSceneDataUBO
     vec4 directionalLightDirectionAndIntensity;
 };
 
+struct SFLSSAOPushConstant
+{
+    uint kernelCount;
+};
+
 #endif

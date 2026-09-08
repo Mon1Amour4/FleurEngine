@@ -80,6 +80,7 @@ void Renderer::InitializePipelines()
     m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Opaque, {"opaque.vert", "opaque.frag"});
     m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::Deferred, {"opaque.vert", "deferred.frag"});
     m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::DeferredLighting, {"deferredLighting.vert", "deferredLighting.frag"});
+    m_Backend->CreatePass(Fleur::Graphics::EFLPassKind::SSAO, {"deferredLighting.vert", "ssao.frag"});
     m_Backend->ConfigureDebugDraw({.primitives = {"debug.vert", "debug.frag"}, .geometry = {"debugGeometry.vert", "debugGeometry.frag"}});
     m_Backend->ConfigureOverlay({"overlay.vert", "overlay.frag"});
 

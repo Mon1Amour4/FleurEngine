@@ -98,16 +98,41 @@ bool отвечает только на «началась ли запись к�
 - [ ] Позднее отделить статистику FVkMemoryTracker от allocator.
 
 ## 12. Владение низкоуровневыми wrappers
+- [x] FVkCommandPool: копирование запрещено, перемещение переносит handle; повторный Init запрещён; Reset использует VK_CHECK. Init принимает комбинацию flags; неиспользуемые поля удалены. Реализация вынесена в FVkCommandPool.cpp.
+- [x] Для согласованного владения FVkCommandBuffer также сделан move-only. Move-присваивание FVkFrame запрещено из-за порядка уничтожения pool/buffer; вектор кадров по-прежнему создаётся до Init и не растёт после него.
 - [ ] Запретить копирование CommandPool, CommandBuffer, Pipeline, Swapchain и прочих владельцев handles.
 - [ ] Реализовать безопасное перемещение там, где требуется; явно определить семантику FVkFrame.
 - [ ] Проверить повторную инициализацию и частичное создание объектов.
 
 ## 13. Commands, rendering и barriers
+FVkCommandBuffer, 2026-09-06 — согласованные пункты реализованы:
+- [x] 13.1. Удалены Valid/m_Valid: локальный bool расходился с состоянием после Begin и сброса пула.
+- [x] 13.2. Begin/End/Reset возвращают void, ошибки проходят через VK_CHECK. Ожидание GPU остаётся обязанностью вызывающего кода.
+- [x] 13.3. Init проверяет device/pool и повторное создание; выделяет во временный handle, сохраняет поля после успеха. Неиспользуемый m_Level удалён.
+- [x] 13.4. GetCommandBuffer возвращает VkCommandBuffer по значению и является const; BindVertexBuffer/BindIndexBuffer принимают handle по значению и необязательное смещение в байтах; BindDescriptorSets принимает span<const VkDescriptorSet>. Пустой span — no-op, переполнение диапазона sets отклоняется.
+- [x] 13.5. DrawIndexed: firstIndex — uint32_t, vertexOffset — int32_t вместо size_t; исправлено instanceCout. PushConstant принимает const T&.
+- [x] 13.6. BeginRendering принимает FBeginRenderingDesc и делегирует общему helper; старая неиспользуемая реализация с фиксированными attachments удалена, вызовы проходов обновлены.
+- [x] 13.7. Реализация вынесена в FVkCommandBuffer.cpp; именование объектов перенесено в vk::SetObjectName в FVkDebugMessenger.h.
+- [x] 13.8. Контракт ограничен primary buffers: Init отклоняет secondary до выделения ресурсов; level по умолчанию PRIMARY.
+
+Порядок реализации: тесты повторного Init и ошибки Reset → отдельный cpp и исправления → миграция вызовов → проверки владения и параметров → сборка Sandbox и тесты Debug/Release.
+Регрессионные тесты до исправления воспроизвели утечку при повторном Init и потерю ошибки Reset.
+Проверка: 25 тестов прошли в Debug и Release; Debug Sandbox собран. Тесты используют подменённые Vulkan-вызовы, запуск на GPU с validation не выполнялся. Первичная линковка выдала LNK1236 для FVkCommand.obj; повторная последовательная сборка прошла.
+
 - [ ] Handle возвращать по значению; массивы входов принимать через span.
 - [ ] Добавить SetViewportAndScissor(extent).
 - [ ] Убрать неоднозначность count == 0 в FBeginRenderingDesc; использовать span attachments.
 - [ ] Разделить layout transition и memory dependency, включая одинаковые layouts.
 - [ ] Проверить ожидание и ошибки one-shot command buffer; затем рассмотреть пакетную загрузку.
+
+FVkSingleTimeCommandBuffer, разбор 2026-09-06 — предложения к обсуждению:
+- [ ] 13.9. Заменить Submit на явный SubmitAndWait: текущие upload-вызовы уже синхронны за счёт деструктора. Проверять результат ожидания до обновления layout и освобождения staging.
+- [ ] 13.10. Не ждать fence, если работа не отправлена. Сейчас деструктор ждёт даже после исключения до Submit или ошибки vkEndCommandBuffer; fence некому сигнализировать. При ошибке ожидания после успешной отправки отдельно обеспечить безопасное завершение/обработку device loss до освобождения ресурсов.
+- [ ] 13.11. Запретить копирование владельца command buffer/fence; перемещение добавлять только при необходимости. Запретить повторную отправку и запись после завершения; не повторять vkEndCommandBuffer после неудачной попытки Submit.
+- [ ] 13.12. Инициализировать handles нулём и освобождать частично созданные ресурсы при исключении конструктора. Проверять device/pool при создании и queue при отправке; создавать fence сразу unsignaled, без немедленного reset.
+- [ ] 13.13. Проверить контракт GenerateMipMaps: ненулевой допустимый mip count, положительные размеры, поддержка blit/linear filtering в Release. Сейчас обрабатывается только слой 0, тогда как UploadTexture допускает несколько слоёв; поддержать все слои или явно отклонять неподдерживаемые текстуры до отправки.
+- [ ] 13.14. CopyBufferToImage: layerSizeBytes хранить в VkDeviceSize, убрать сужение из UploadTexture; проверять размеры и переполнение смещений. Указать, что это копирование плотно упакованных color-данных, либо принимать VkBufferImageCopy regions для общего случая.
+- [ ] 13.15. Вынести класс в FVkSingleTimeCommandBuffer.cpp; затем рассмотреть общие helpers для копирования, barriers и mipmaps, чтобы использовать их и при пакетной загрузке.
 
 ## 14. Shader program и pipeline state
 - [ ] Сохранить владение layout/pipelines внутри FVkShaderProgram.

@@ -211,7 +211,7 @@ vk::backend::impl::impl(const SFLBackendSettings& settings)
 {
     assert(settings.maxPointLights > 0);
     m_SSAOEnabled = settings.enableSSAO;
-    m_SSAOKernelsCount = Fleur::Math::max(SSAO_KERNEL_MAX_VECS, settings.ssaoKernelCount);
+    m_SSAOKernelsCount = Fleur::Math::min(SSAO_KERNEL_MAX_VECS, settings.ssaoKernelCount);
     m_ShadowCascades.SetCascadeCount(settings.cascadeCount);
     m_DirectionalLightSampling = settings.directionalLight;
     m_PointLightSampling = settings.pointLight;
@@ -285,8 +285,8 @@ vk::backend::impl::impl(const SFLBackendSettings& settings)
                         1024u * 1024ul * 256ul, sizeof(uint32_t));
     SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(m_IndexBuffer->GetBuffer()), "m_IndexBuffer");
 
-    m_SSAOKernels->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                        SSAO_KERNEL_MAX_VECS * sizeof(vec3), sizeof(vec3));
+    m_SSAOKernels->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                        SSAO_KERNEL_MAX_VECS * sizeof(vec4), sizeof(vec4));
 
     m_PointLightsBuffer->Init(m_Device->GetResourceContext(), FVkAllocationCategory::Buffer,
                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, m_MaxPointLights * sizeof(SFLPointLight),
@@ -352,6 +352,9 @@ vk::backend::impl::impl(const SFLBackendSettings& settings)
         auto kernelVec = GenerateRandomSSAOKernels(m_SSAOKernelsCount);
         m_SSAOKernels->Write(kernelVec.data(), kernelVec.size() * sizeof(vec3), 0);
     }
+    const FVkTextureDesc ssaoTextureDesc =
+        FVkTextureDesc::ColorTarget({swapchainRect.width, swapchainRect.height}, VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT, true);
+    m_SSAORenderTarget.Create(m_Device->GetResourceContext(), ssaoTextureDesc);
 }
 
 vk::backend::impl::~impl()
@@ -974,6 +977,43 @@ void vk::backend::impl::createPass(EFLPassKind kind, SFLShaderStages shaderStage
 
         updateGBufferLightingDescriptorSet();
     }
+    else if (kind == EFLPassKind::SSAO)
+    {
+        m_SSAOProgram = program;
+        FGraphicsPipelineState pipelineInfo{};
+        pipelineInfo.blendEnable = false;
+        pipelineInfo.depthTestEnable = false;
+        pipelineInfo.depthWriteEnable = false;
+        pipelineInfo.cullMode = VK_CULL_MODE_NONE;
+        pipelineInfo.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        pipelineInfo.samplesCount = VK_SAMPLE_COUNT_1_BIT;
+        pipelineInfo.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        pipelineInfo.colorFormat = m_Swapchain->GetImageFormat();
+        pipelineInfo.depthFormat = VK_FORMAT_UNDEFINED;
+        pipelineInfo.colorFormats[0] = VK_FORMAT_R8_UNORM;
+
+        m_SSAOPipeline = &m_SSAOProgram->GetPipeline(pipelineInfo);
+        SetDebugName(m_Device->GetLogicalDevice(), VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_SSAOPipeline->GetPipeline()), "m_SSAOPipeline");
+
+        const VkDescriptorSetLayout ssaoDSL = m_SSAOProgram->GetSetLayout(FL_SET_PASS_LOCAL);
+
+        using Allocator = vk::abstraction::DescriptorAllocator;
+
+        std::array<Allocator::PoolSizeRatio, 2> ratios{{
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
+        }};
+
+        const auto device = m_Device->GetLogicalDevice();
+        const auto layout = m_SSAOProgram->GetSetLayout(FL_SET_PASS_LOCAL);
+
+        m_SSAOAllocator.init(device, 0, 1, ratios);
+        m_SSAODescriptorSet = m_SSAOAllocator.allocate(device, layout, 1);
+
+        vk::abstraction::DescriptorWriter ssaoWriter{};
+        ssaoWriter.write_buffer(2, m_SSAOKernels->GetBuffer(), SSAO_KERNEL_MAX_VECS * sizeof(vec4), 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+        ssaoWriter.update_set(m_Device->GetLogicalDevice(), m_SSAODescriptorSet);
+    }
 }
 
 void vk::backend::impl::createDepthAttachment(FVkTexture& texture, VkExtent2D extent, VkSampleCountFlagBits samples, bool sampled, uint32_t layerCount)
@@ -1377,6 +1417,7 @@ void vk::backend::impl::endFrame()
 {
     ExecuteShadowPass();
     ExecuteGBufferPass();
+    ExecuteSSAOPass();
     ExecuteLightingPass();
     ExecuteTransparentPass();
 
@@ -1538,6 +1579,8 @@ void vk::backend::impl::ExecuteGBufferPass()
         colorAttachments[i].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         colorAttachments[i].clearValue.color = {{1.0f, 1.0f, 1.0f, 1.0f}};
     }
+    // Position alpha distinguishes background from geometry for SSAO.
+    colorAttachments[0].clearValue.color.float32[3] = 0.0f;
     colorAttachments[0].imageView = m_GBuffer->GetPositionTexture().GetImageView();
     colorAttachments[1].imageView = m_GBuffer->GetNormalTexture().GetImageView();
     colorAttachments[2].imageView = m_GBuffer->GetAlbedoTexture().GetImageView();
@@ -1650,6 +1693,8 @@ void vk::backend::impl::ExecuteLightingPass()
     cmd.BindDescriptorSets(lightingLayout, lightSets, FL_SET_POINT_LIGHTS);
     cmd.BindDescriptorSets(lightingLayout, {&m_PointLightShadowMapsDescriptorSet, 1}, FL_SET_POINT_LIGHT_SHADOWS);
     cmd.BindDescriptorSets(lightingLayout, {&m_GBufferLightingDescriptorSet, 1}, FL_SET_PASS_LOCAL);
+    const uint32_t pointLightCount = static_cast<uint32_t>(std::min(m_PointLights.size(), static_cast<size_t>(m_MaxPointLights)));
+    cmd.PushConstant(lightingLayout, VK_SHADER_STAGE_FRAGMENT_BIT, pointLightCount);
     cmd.Draw(3);
     cmd.EndRendering();
 
@@ -1738,20 +1783,87 @@ void vk::backend::impl::ExecuteTransparentPass()
     cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
 }
 
-std::vector<vec3> vk::backend::impl::GenerateRandomSSAOKernels(uint32_t kernelCount)
+std::vector<vec4> vk::backend::impl::GenerateRandomSSAOKernels(uint32_t kernelCount)
 {
-    std::vector<vec3> dest{};
+    std::vector<vec4> dest{};
     dest.reserve(kernelCount);
+
+    auto lerp = [](float a, float b, float f) { return a + f * (b - a); };
 
     std::uniform_real_distribution<float> randomFloats(0.0, 1.0);  // random floats between [0.0, 1.0]
     std::default_random_engine generator;
-    for (unsigned int i = 0; i < 64; ++i)
+    for (unsigned int i = 0; i < kernelCount; ++i)
     {
         glm::vec3 sample(randomFloats(generator) * 2.0 - 1.0, randomFloats(generator) * 2.0 - 1.0, randomFloats(generator));
         sample = glm::normalize(sample);
         sample *= randomFloats(generator);
-        dest.push_back(sample);
+        float scale = (float)i / kernelCount;
+        scale = lerp(0.1f, 1.0f, scale * scale);
+        sample *= scale;
+        dest.push_back(vec4(sample, 0));
     }
 
     return dest;
+}
+
+void vk::backend::impl::ExecuteSSAOPass()
+{
+    auto& frame = GetCurrentFrame();
+    auto& cmd = frame.m_CommandBuffers;
+
+    cmd.CmdBeginDebugLabel(vk::myVkCmdBeginDebugUtilsLabelEXT, "SSAO Pass");
+
+    transitionImageLayout(cmd.GetCommandBuffer(), m_SSAORenderTarget.GetImage(), m_SSAORenderTarget.GetFormat(), VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+
+    FRenderingColorAttachmentDesc colorDesc{};
+    colorDesc.imageView = m_SSAORenderTarget.GetImageView();
+    colorDesc.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    colorDesc.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    colorDesc.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    colorDesc.clearValue.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+
+    const VkRect2D renderArea{.offset = {0, 0}, .extent = m_Swapchain->GetSwapchainExtent()};
+    FBeginRenderingDesc renderingDesc{};
+    renderingDesc.renderArea = renderArea;
+    renderingDesc.colorAttachment = &colorDesc;
+    renderingDesc.layerCount = 1;
+    cmd.BeginRendering(renderingDesc);
+
+    cmd.BindPipeline(m_SSAOPipeline->GetPipeline());
+    const VkViewport viewport{.x = 0.0f,
+                              .y = 0.0f,
+                              .width = static_cast<float>(renderArea.extent.width),
+                              .height = static_cast<float>(renderArea.extent.height),
+                              .minDepth = 0.0f,
+                              .maxDepth = 1.0f};
+    cmd.SetViewport(viewport);
+    cmd.SetScissors(renderArea);
+
+    vk::abstraction::DescriptorWriter ssaoWriter{};
+    ssaoWriter.write_image(0, m_GBuffer->GetPositionTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    ssaoWriter.write_image(1, m_GBuffer->GetNormalTexture().GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    ssaoWriter.update_set(m_Device->GetLogicalDevice(), m_SSAODescriptorSet);
+
+    const VkPipelineLayout ssaoLayout = m_SSAOProgram->GetVkPipelineLayout();
+    std::array<VkDescriptorSet, 2> lightSets{m_PointLightsDescriptorSet, frame.scene.m_ShadowMapDescriptorSet};
+
+    cmd.PushConstant<SFLSSAOPushConstant>(ssaoLayout, VK_SHADER_STAGE_FRAGMENT_BIT, {m_SSAOKernelsCount});
+    cmd.BindDescriptorSets(ssaoLayout, {&frame.scene.m_SceneDataDescriptor, 1}, FL_SET_SCENE);
+    cmd.BindDescriptorSets(ssaoLayout, {&m_SSAODescriptorSet, 1}, FL_SET_PASS_LOCAL);
+    cmd.Draw(3);
+    cmd.EndRendering();
+
+    // The swapchain image stays in COLOR_ATTACHMENT_OPTIMAL: the transparent pass draws on
+    // top of it, and endFrame moves it to PRESENT_SRC once nothing else will write.
+    cmd.CmdEndDebugLabel(vk::myVkCmdEndDebugUtilsLabelEXT);
+
+    transitionImageLayout(cmd.GetCommandBuffer(), m_SSAORenderTarget.GetImage(), m_SSAORenderTarget.GetFormat(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+    vk::abstraction::DescriptorWriter writer{};
+    writer.write_image(3, m_SSAORenderTarget.GetImageView(), m_ImageSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    writer.update_set(m_Device->GetLogicalDevice(), m_GBufferLightingDescriptorSet);
 }

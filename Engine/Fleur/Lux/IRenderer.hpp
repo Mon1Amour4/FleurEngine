@@ -37,7 +37,8 @@ enum class EFLPassKind
     Opaque,
     Deferred,
     DeferredLighting,
-    Shadow
+    Shadow,
+    SSAO
 };
 
 enum class EFLShadowPassKind
