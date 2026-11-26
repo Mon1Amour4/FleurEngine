@@ -29,6 +29,9 @@ set(TESTS_SOURCES
     ${SRC_FOLDER}/SmartPtrAllocatorTests.cpp
     ${SRC_FOLDER}/SmallEdgeTests.cpp
     ${SRC_FOLDER}/AllocatorSoakTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/RenderDocShaderViewer/ShaderValueFilterTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/RenderDocShaderViewer/ShaderCaptureExtractorTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/RenderDocShaderViewer/ShaderTreeModelTests.cpp
     # MemoryManager .natvis file
     ${SRC_FOLDER}/../../MemoryManager/MemoryManager.natvis
 )
