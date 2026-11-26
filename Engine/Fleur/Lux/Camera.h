@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BoundingBox.hpp"
 #include "Services/ServiceInterfaces.hpp"
 
 using Vec3 = Fleur::Vec3;
@@ -53,6 +54,8 @@ public:
     float FarClip() const;
     float NearClip() const;
 
+    bool IsInsideFrustum(const BoundingBox& another, const Vec3 translation) const;
+
 private:
     float m_Speed{50.f};
     void UpdateForward();
@@ -74,5 +77,7 @@ private:
     float m_Pitch{0.f};
     // float m_MouseSensitivity{10.f};
     float m_MouseSensitivity{0.2f};
+
+    Fleur::Graphics::BoundingBox m_BoundingBox;
 };
 }  // namespace Fleur::Graphics

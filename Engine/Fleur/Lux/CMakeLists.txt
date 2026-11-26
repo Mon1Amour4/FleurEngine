@@ -26,6 +26,7 @@ set(PROJECT_HEADERS
     # ShaderObject.h
     # VertexLayout.h
     Graphics.hpp
+    BoundingBox.hpp
     Image2D.h
     Color.h
     # Toolchain.h

@@ -140,7 +140,7 @@ void Renderer::RegisterShadowInstance(AssetID model, const Fleur::Mat4& transfor
     const Fleur::Vec3 corners[8] = {corner(min.x, min.y, min.z), corner(max.x, min.y, min.z), corner(max.x, max.y, min.z), corner(min.x, max.y, min.z),
                                     corner(min.x, min.y, max.z), corner(max.x, min.y, max.z), corner(max.x, max.y, max.z), corner(min.x, max.y, max.z)};
 
-    for (const auto& worldCorner : corners) m_ShadowSceneBounds.UpdateBoundingBox(worldCorner, worldCorner);
+    for (const auto& worldCorner : corners) m_ShadowSceneBounds.Expand(worldCorner, worldCorner);
 
     m_HasShadowSceneBounds = true;
     m_Backend->SetShadowSceneBounds(m_ShadowSceneBounds);

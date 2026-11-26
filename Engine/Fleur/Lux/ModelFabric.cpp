@@ -280,7 +280,7 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
                             ++info.primitiveCount;
 
                             BoundingBox primitiveBoundingBox = meshPrimitive.GetBoundingBox();
-                            modelMesh.m_BoundingBox.UpdateBoundingBox(primitiveBoundingBox.GetMin(), primitiveBoundingBox.GetMax());
+                            modelMesh.m_BoundingBox.Expand(primitiveBoundingBox.GetMin(), primitiveBoundingBox.GetMax());
 
                             modelMesh.m_MeshVertexCount += meshPrimitive.GetVertexCount();
                             modelMesh.m_MeshIndicesCount += meshPrimitive.GetIdxCount();
@@ -303,7 +303,7 @@ Fleur::Graphics::Model::SFLPostCreateInfo Fleur::Graphics::CGLTFModelFabric::Pro
                     for (const Fleur::Vec3& corner : meshCorners)
                     {
                         const Fleur::Vec3 worldCorner = Fleur::Vec3(nodeTransform * Fleur::Vec4(corner, 1.0f));
-                        info.modelBoundingBox.UpdateBoundingBox(worldCorner, worldCorner);
+                        info.modelBoundingBox.Expand(worldCorner, worldCorner);
                     }
 
                     info.meshInstance.back().drawCount++;
@@ -521,7 +521,7 @@ Fleur::Graphics::Model::Mesh::Primitive Fleur::Graphics::CGLTFModelFabric::proce
         sourceToOutput.emplace(sourceIndex, outputIndex);
         primitiveVertices.push_back(vertex);
         primitiveIndices.push_back(outputVertexBase + outputIndex);
-        meshPrimitive.m_BoundingBox.UpdateBoundingBox(vertex.Position, vertex.Position);
+        meshPrimitive.m_BoundingBox.Expand(vertex.Position, vertex.Position);
     }
 
     meshPrimitive.m_VertexStart = static_cast<uint32_t>(vertices.size());

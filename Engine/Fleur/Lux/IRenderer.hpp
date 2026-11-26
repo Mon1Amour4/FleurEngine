@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "../WindowPrimitives.hpp"
+#include "BoundingBox.hpp"
 #include "Graphics.hpp"
 #include "RenderViews.hpp"
 #include "Shader.h"

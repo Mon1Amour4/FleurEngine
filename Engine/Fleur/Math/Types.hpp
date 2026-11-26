@@ -30,7 +30,7 @@ using mat2 = Mat2;
 using mat3 = Mat3;
 using mat4 = Mat4;
 
-} // namespace Fleur::Math
+}  // namespace Fleur::Math
 
 // Convenient engine-facing spellings. Keep Fleur::Math as the canonical
 // public module namespace while allowing code inside the Fleur namespace to
@@ -46,4 +46,4 @@ using Math::UVec4;
 using Math::Vec2;
 using Math::Vec3;
 using Math::Vec4;
-} // namespace Fleur
+}  // namespace Fleur

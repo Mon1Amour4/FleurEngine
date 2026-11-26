@@ -68,6 +68,8 @@ void Scene::Init()
 
     auto sponza = assets->LoadModelAsync("Sponza/Fleur_Scene_ai_test.glb");
     m_Instances.push_back(SceneInstance{sponza->asset.handle, transform});
+    // auto jungles = assets->LoadModelAsync("JungleRuins_Main.glb");
+    // m_Instances.push_back(SceneInstance{jungles->asset.handle, transform});
 
     // auto helmet = assets->LoadModelAsync("DamagedHelmet.glb");
     // m_Instances.push_back(SceneInstance{helmet->asset.handle, transform});
@@ -210,19 +212,20 @@ void Scene::OnUpdate(float dtTime)
 
 void Scene::Submit(Lux::Renderer& renderer)
 {
-    int counter = 0;
+    auto assets = ServiceLocator::instance().GetService<AssetsManager>();
     for (auto& instance : m_Instances)
     {
-        if (counter % 2 == 0)
+        auto model = assets->Get<Fleur::Graphics::Model>(instance.model);
+        const auto bb = model.obj->GetBoundingBox();
+        if (m_Camera->IsInsideFrustum(bb, instance.transform[3]))
         {
-            // instance.transform = Fleur::Math::rotate<float>(instance.transform, Fleur::Math::radians(0.5f), Vec3(0, 1, 0));
+            renderer.Draw(instance.model.id, instance.transform);
+            FL_CORE_INFO("inside");
         }
         else
         {
-            // instance.transform = Fleur::Math::rotate<float>(instance.transform, Fleur::Math::radians(-0.5f), Vec3(0, 1, 0));
+            FL_CORE_INFO("outside");
         }
-        renderer.Draw(instance.model.id, instance.transform);
-        counter++;
     }
 }
 

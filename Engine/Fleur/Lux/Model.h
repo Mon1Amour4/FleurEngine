@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BoundingBox.hpp"
 #include "Graphics.hpp"
 
 namespace Fleur::Graphics

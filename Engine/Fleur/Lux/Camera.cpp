@@ -10,6 +10,7 @@ Fleur::Graphics::Camera* Fleur::Graphics::Camera::s_ActiveCamera = nullptr;
 Fleur::Graphics::Camera::Camera()
 {
     m_Projection = Fleur::Math::perspective(Fleur::Math::radians((float)m_FOV), 1280.0F / 720.0F, m_NearClip, m_FarClip);
+    m_BoundingBox.Expand(m_Position, m_Position + (m_FarClip * m_CameraForward));
     UpdateForward();
 }
 
@@ -63,6 +64,8 @@ void Fleur::Graphics::Camera::OnUpdate(float dtTime)
     RotateCamera(dtTime);
 
     m_View = Fleur::Math::lookAt(m_Position, m_Position + m_CameraForward, m_Up);
+
+    m_BoundingBox.Reset(m_Position + (m_NearClip * m_CameraForward), m_Position + (m_FarClip * m_CameraForward));
 }
 
 void Fleur::Graphics::Camera::OnPostUpdate(float dtTime)
@@ -84,6 +87,24 @@ float Fleur::Graphics::Camera::FarClip() const
 float Fleur::Graphics::Camera::NearClip() const
 {
     return m_NearClip;
+}
+
+bool Fleur::Graphics::Camera::IsInsideFrustum(const BoundingBox& another, const Vec3 translation) const
+{
+    const Vec3 anotherMin = another.GetMin() + translation;
+    const Vec3 anotherMax = another.GetMax() + translation;
+
+    const Vec3 cameraMin = m_BoundingBox.GetMin();
+    const Vec3 cameraMax = m_BoundingBox.GetMax();
+
+    if (anotherMin.x > cameraMax.x || anotherMax.x < cameraMin.x)
+        return false;
+    if (anotherMin.y > cameraMax.y || anotherMax.y < cameraMin.y)
+        return false;
+    if (anotherMin.z > cameraMax.z || anotherMax.z < cameraMin.z)
+        return false;
+
+    return true;
 }
 
 void Fleur::Graphics::Camera::UpdateForward()

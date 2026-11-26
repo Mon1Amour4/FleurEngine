@@ -22,41 +22,6 @@ using uint = uint32_t;
 
 #include "shared/types.h"
 
-class BoundingBox
-{
-public:
-    BoundingBox() = default;
-    ~BoundingBox() = default;
-
-    void UpdateBoundingBox(Fleur::Vec3 newMin, Fleur::Vec3 newMax)
-    {
-        min = Fleur::Math::min(min, newMin);
-        max = Fleur::Math::max(max, newMax);
-
-        center.x = (min.x + max.x) * 0.5;
-        center.y = (min.y + max.y) * 0.5;
-        center.z = (min.z + max.z) * 0.5;
-    }
-
-    inline Fleur::Vec3 GetMin() const
-    {
-        return min;
-    }
-    inline Fleur::Vec3 GetMax() const
-    {
-        return max;
-    }
-    inline Fleur::Vec3 GetCenter() const
-    {
-        return center;
-    }
-
-private:
-    Fleur::Vec3 min{std::numeric_limits<float>::infinity()};
-    Fleur::Vec3 max{-std::numeric_limits<float>::infinity()};
-    Fleur::Vec3 center{0.f};
-};
-
 enum class FLAlphaMode
 {
     FL_OPAQUE,

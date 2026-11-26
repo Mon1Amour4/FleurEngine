@@ -6,6 +6,7 @@
 
 #include <Fleur/Math/Math.hpp>
 
+#include "../BoundingBox.hpp"
 #include "../Graphics.hpp"
 #include "DirectionalShadowMath.hpp"
 #include "shared/constants.h"
